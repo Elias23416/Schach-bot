@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schach-Analyse</title>
+<meta name="claude:search" content="Ein Schach-Analysebrett mit eingebautem Bot: Züge spielen oder eine Stellung frei aufbauen, und die Engine zeigt den besten nächsten Zug als goldenen Pfeil samt Bewertung und Varianten. Holzbrett auf grünem Filz mit Bewertungsbalken, Zugliste, FEN-Import und Spiel gegen den Bot. Im Kamera-Modus verfolgt die Seite ein gefilmtes echtes Brett live, erkennt jeden gespielten Zug und markiert die Felder des besten Zugs direkt im Kamerabild, auf Wunsch mit Sprachansage. Ähnlich einem Analysebrett oder Schachcomputer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Symbols+2&text=%E2%99%94%E2%99%95%E2%99%96%E2%99%97%E2%99%98%E2%99%99%E2%99%9A%E2%99%9B%E2%99%9C%E2%99%9D%E2%99%9E%E2%99%9F&display=block" rel="stylesheet">
+<style>
+/*
+VOICE: konzentriert und ruhig wie ein Turniersaal; klare Werkzeugsprache, keine Deko.
+IDEA: ein Analysebrett auf grünem Turnierfilz, daneben ein Messing-Schild mit dem Ratschlag des Bots.
+PICTURE: das große Holzbrett selbst, der beste Zug als goldener Pfeil, Bewertungsbalken daneben.
+COLOUR and TYPE: Filzgrün, Ahorn- und Nussholzfelder, Messing als einziger Akzent; Barlow Semi Condensed + Barlow.
+LAYOUT: Brett groß links mit Balken, Analysepult rechts; unter 900px gestapelt: Brett, Pult, Einstellungen.
+*/
+:root{color-scheme:light dark;
+--bg:light-dark(#22493b,#0e1d17);--card:light-dark(#2b5848,#162b23);--card2:light-dark(#326352,#1c3529);
+--ink:#f5f0e4;--mute:rgba(245,240,228,.72);--faint:rgba(245,240,228,.14);
+--brass:#f2c14e;--brassInk:#2a1d05;--sqL:#ecd6ae;--sqD:#ad7d4d;--red:#ff5a4a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2,.best,.btn,.seg button,.chip{font-family:"Barlow Semi Condensed",Barlow,sans-serif}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0;font-weight:700;text-wrap:balance}
+h2{font-size:15px;font-weight:600;margin:0 0 8px;color:var(--mute)}
+.top{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;max-width:1280px;margin:0 auto}
+.top p{margin:0;color:var(--mute)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:clamp(16px,2.4vw,32px);padding:14px max(4vw,16px) 40px;max-width:1280px;margin:0 auto;align-items:start}
+.stage{display:flex;gap:10px;justify-content:center}
+.evalbar{position:relative;width:20px;flex:none;border-radius:4px;overflow:hidden;background:#1b1712;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
+.evalbar .fill{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f7f3ea;transition:height .45s ease}
+.evalbar.flip .fill{bottom:auto;top:0}
+.evalbar span{position:absolute;left:0;right:0;text-align:center;font:600 10px/1 "Barlow Semi Condensed",sans-serif;writing-mode:vertical-rl;transform:rotate(180deg);padding:6px 0}
+.boardbox{position:relative;width:min(100%,calc(100vh - 150px),760px);min-width:260px;aspect-ratio:1;container-type:inline-size;border-radius:6px;box-shadow:0 0 0 clamp(6px,1.4cqw,12px) #4a2f1a,0 18px 40px rgba(0,0,0,.45);margin:clamp(6px,1.4cqw,12px)}
+.board{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);touch-action:none;user-select:none;-webkit-user-select:none;border-radius:2px;overflow:hidden}
+.sq{position:relative;background:var(--sqL)}
+.sq.d{background:var(--sqD)}
+.sq.lm::after{content:"";position:absolute;inset:0;background:rgba(242,193,78,.42)}
+.sq.sel::after{content:"";position:absolute;inset:0;background:rgba(255,236,130,.55)}
+.sq.chk{background-image:radial-gradient(circle,rgba(255,60,40,.95) 0,rgba(255,60,40,.5) 45%,transparent 72%)}
+.sq em{position:absolute;font:600 2.1cqw/1 "Barlow Semi Condensed",sans-serif;font-style:normal;z-index:2;color:var(--sqD);pointer-events:none}
+.sq.d em{color:var(--sqL)}
+.sq .rk{left:4%;top:5%}.sq .fl{right:6%;bottom:4%}
+.pc{position:absolute;inset:0;display:grid;place-items:center;z-index:3;font-family:"Noto Sans Symbols 2","Segoe UI Symbol",serif;font-size:9.6cqw;line-height:1;pointer-events:none}
+.pc i,.pc b{grid-area:1/1;font-style:normal;font-weight:400}
+.pc.w i{color:#fbf8f0}.pc.w b{color:#1d1813}
+.pc.k i,.pc.k b{color:#1d1813}.pc.k b{text-shadow:0 0 .6px rgba(255,248,230,.6)}
+.pc{filter:drop-shadow(0 .25cqw .2cqw rgba(0,0,0,.35))}
+.pc.ghost{opacity:.3}
+.dot{position:absolute;inset:36%;border-radius:50%;background:rgba(20,40,30,.38);z-index:4;pointer-events:none}
+.ring{position:absolute;inset:4%;border-radius:50%;border:.9cqw solid rgba(20,40,30,.38);z-index:4;pointer-events:none}
+.drag{position:fixed;z-index:50;pointer-events:none;display:grid;place-items:center;font-family:"Noto Sans Symbols 2","Segoe UI Symbol",serif;line-height:1;transform:translate(-50%,-55%) scale(1.12);filter:drop-shadow(0 8px 8px rgba(0,0,0,.45))}
+.drag i,.drag b{grid-area:1/1;font-style:normal}
+.drag.w i{color:#fbf8f0}.drag.w b,.drag.k i,.drag.k b{color:#1d1813}
+.arrows{position:absolute;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+.arrows .a0{fill:var(--brass);opacity:.92;stroke:#5b3d05;stroke-width:.02}
+.arrows .a1{fill:#fff;opacity:.5}
+.arrows .hi{opacity:.95;fill:#9fe0ff}
+.promo{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,20,15,.55)}
+.promo[hidden]{display:none}
+.promo div{display:flex;gap:2cqw;background:var(--card);padding:2.5cqw;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.promo button{position:relative;width:12cqw;height:12cqw;border-radius:8px;border:0;background:var(--sqL);cursor:pointer}
+.promo button:hover,.promo button:focus-visible{background:var(--brass);outline:none}
+.panel{display:grid;gap:14px}
+.card{background:var(--card);border-radius:10px;padding:16px}
+.hero{background:var(--brass);color:var(--brassInk);border-radius:10px;padding:16px 18px;box-shadow:0 10px 26px rgba(0,0,0,.25)}
+.hero .lbl{font:600 14px/1.2 "Barlow Semi Condensed",sans-serif;display:flex;justify-content:space-between;gap:8px}
+.best{font-size:52px;line-height:1.05;font-weight:700;margin:6px 0 2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.desc{font-weight:500;min-height:1.5em}
+.evaltxt{margin-top:8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.evaltxt b{font:700 22px/1 "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hero .row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.pulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;animation:pl 1s ease-in-out infinite}
+@keyframes pl{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}.evalbar .fill{transition:none}}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--faint);background:var(--card2);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{background:#3b7260}
+.btn:focus-visible,.seg button:focus-visible,.ln:focus-visible,.mv:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.btn.dark{background:var(--brassInk);color:var(--brass);border-color:transparent}
+.btn.dark:hover{background:#45320c}
+.btn.gold{background:var(--brass);color:var(--brassInk);border-color:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.lines{display:grid;gap:6px}
+.ln{display:flex;gap:10px;align-items:baseline;text-align:left;width:100%;min-height:44px;padding:8px 10px;border-radius:8px;border:0;background:var(--card2);color:var(--ink);font:15px/1.4 Barlow,sans-serif;cursor:pointer}
+.ln:hover{background:#3b7260}
+.chip{flex:none;min-width:58px;text-align:center;padding:2px 6px;border-radius:5px;font-weight:700;font-variant-numeric:tabular-nums;background:#f7f3ea;color:#1d1813;white-space:nowrap}
+.chip.b{background:#1d1813;color:#f7f3ea}
+.ln span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.muted{color:var(--mute);font-size:14px}
+.status{font:600 18px/1.3 "Barlow Semi Condensed",sans-serif;margin-bottom:10px}
+.nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.moves{max-height:210px;overflow-y:auto;display:grid;grid-template-columns:3em minmax(0,1fr) minmax(0,1fr);gap:2px 4px;font-variant-numeric:tabular-nums}
+.moves .no{color:var(--mute);text-align:right;padding:4px 4px 4px 0}
+.mv{border:0;background:none;color:var(--ink);font:500 15px/1.3 Barlow,sans-serif;text-align:left;padding:4px 6px;border-radius:5px;cursor:pointer;min-height:30px}
+.mv:hover{background:var(--card2)}.mv.on{background:var(--brass);color:var(--brassInk)}
+.empty{grid-column:1/-1;color:var(--mute);font-size:14px;padding:4px 0}
+.set{display:grid;gap:12px}
+.set label.t,.cam label.t{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.stagecol{display:grid;gap:12px;align-content:start}
+.tabs{display:flex;gap:4px;background:var(--card);border-radius:10px;padding:4px;width:min(100%,420px);justify-self:center}
+.tabs button{flex:1;min-height:44px;border:0;border-radius:7px;background:none;color:var(--ink);font:600 17px/1 "Barlow Semi Condensed",sans-serif;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--brass);color:var(--brassInk)}
+.tabs button:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.cam{display:grid;gap:12px}
+.camview{background:#0a1611;border-radius:10px;padding:8px;min-height:300px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--faint)}
+.camwrap{position:relative;display:inline-block;line-height:0;max-width:100%}
+.camwrap video,.camwrap canvas{display:block;max-width:100%;max-height:72vh;border-radius:6px}
+#camsvg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:1}
+.camban{position:absolute;left:8px;right:8px;top:8px;z-index:2;pointer-events:none;background:var(--brass);color:var(--brassInk);font:700 clamp(17px,4.5vw,24px)/1.2 "Barlow Semi Condensed",sans-serif;border-radius:8px;padding:8px 12px;text-align:center;box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.hd{cursor:grab}
+.camstart{display:grid;gap:12px;justify-items:center;padding:28px 16px;text-align:center}
+.camstart b{font:700 24px/1.15 "Barlow Semi Condensed",sans-serif}
+.camstart svg{width:120px;height:auto}
+.camctl{display:flex;flex-wrap:wrap;gap:8px}
+.fileb{position:relative;overflow:hidden}.fileb input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.fileb:focus-within{outline:3px solid var(--brass);outline-offset:2px}
+.dlbox{display:grid;gap:10px;max-width:560px;padding:20px;text-align:left;line-height:1.5;color:var(--ink)}
+.dlbox>b{font:700 22px/1.2 "Barlow Semi Condensed",sans-serif;color:var(--brass)}
+.dlbox ol{margin:0;padding-left:20px;display:grid;gap:6px}
+#liveStat{font-weight:600;min-height:1.5em;margin-bottom:10px}
+.step{font:700 22px/1.25 "Barlow Semi Condensed",sans-serif;margin-bottom:12px}
+.rect{display:flex;gap:12px;align-items:flex-start;margin-top:12px}.rect canvas{width:120px;height:120px;flex:none;border-radius:6px;background:#fff}
+.seg{display:flex;background:var(--card2);border-radius:8px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{flex:1;min-height:38px;border:0;border-radius:6px;background:none;color:var(--ink);font-size:15px;font-weight:600;cursor:pointer;padding:0 8px}
+.seg button[aria-pressed=true]{background:var(--brass);color:var(--brassInk)}
+.check{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--brass)}
+.fenrow{display:flex;gap:6px;flex-wrap:wrap}
+.fenrow input{flex:1 1 220px;min-height:44px;border-radius:8px;border:1px solid var(--faint);background:var(--bg);color:var(--ink);padding:0 10px;font:14px/1 ui-monospace,Menlo,Consolas,monospace}
+.err{color:#ffd0c4;font-size:14px;min-height:1.2em;margin-top:6px}
+.note{background:rgba(0,0,0,.18);border-radius:8px;padding:8px 10px;font-size:14px;margin-top:10px}
+.pal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.pal button{position:relative;aspect-ratio:1;border-radius:6px;border:2px solid transparent;background:var(--sqL);cursor:pointer;container-type:inline-size;padding:0}
+.pal button:nth-child(n+8){background:var(--sqD)}
+.pal button .pc{font-size:78cqw}
+.pal button[aria-pressed=true]{border-color:var(--brass);box-shadow:0 0 0 2px var(--brass)}
+.pal .er{font:600 13px/1 "Barlow Semi Condensed",sans-serif;color:#1d1813}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+.btnrow .btn{flex:1 1 auto}
+[hidden]{display:none!important}
+@media (max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}.boardbox{width:min(100%,640px)}}
+@media (max-width:600px){.top{padding-top:16px}.top p{font-size:15px}.wrap{padding-inline:10px}.evalbar{width:14px}.best{font-size:44px}.stage{gap:6px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Schach-Analyse</h1>
+  <p>Zieh die Figuren, bau eine Stellung auf oder film dein echtes Brett – der Bot zeigt dir den besten nächsten Zug.</p>
+</header>
+<main class="wrap">
+  <section class="stagecol" aria-label="Brett und Kamera">
+   <div class="tabs" role="tablist"><button role="tab" id="tabBoard" aria-selected="true">Brett</button><button role="tab" id="tabCam" aria-selected="false">Kamera</button></div>
+   <div class="stage" id="boardStage">
+    <div class="evalbar" id="evalbar" aria-hidden="true"><div class="fill" id="evalfill"></div><span id="evalnum">0,0</span></div>
+    <div class="boardbox" id="boardbox">
+      <div class="board" id="board" role="grid" aria-label="Brett"></div>
+      <svg class="arrows" id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+      <div class="promo" id="promo" hidden><div id="promoBtns"></div></div>
+    </div>
+   </div>
+   <div class="cam" id="camStage" hidden>
+    <div class="camview">
+      <div class="camstart" id="camStart">
+        <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="6" y="14" width="108" height="64" rx="10" fill="#2b5848" stroke="#f2c14e" stroke-width="3"/><rect x="42" y="6" width="36" height="14" rx="4" fill="#f2c14e"/><circle cx="60" cy="46" r="22" fill="#0a1611" stroke="#f2c14e" stroke-width="3"/><g fill="#ecd6ae"><rect x="47" y="33" width="9" height="9"/><rect x="65" y="33" width="9" height="9"/><rect x="56" y="42" width="9" height="9"/><rect x="47" y="51" width="9" height="9"/><rect x="65" y="51" width="9" height="9"/></g></svg>
+        <b>Film dein echtes Brett</b>
+        <span class="muted">Stell Handy oder Webcam fest auf, sodass alle 64 Felder zu sehen sind. Dann spielst du einfach: Jeder Zug wird erkannt, und der beste nächste Zug erscheint direkt im Kamerabild.</span>
+        <div class="btnrow">
+          <button class="btn gold" id="liveBtn">Live-Kamera starten</button>
+          <label class="btn fileb">Foto aufnehmen<input type="file" accept="image/*" capture="environment" id="camFile" aria-label="Foto aufnehmen"></label>
+          <label class="btn fileb">Bild wählen<input type="file" accept="image/*" id="camFile2" aria-label="Bild wählen"></label>
+        </div>
+      </div>
+      <div class="dlbox" id="dlBox" hidden>
+        <b>Live-Kamera: außerhalb von Claude öffnen</b>
+        <span>Innerhalb von Claude ist die Kamera immer gesperrt – egal ob Link oder Dateivorschau. Lade die Seite herunter und öffne die Datei direkt im Browser:</span>
+        <ol><li><b>Laptop/PC mit Webcam:</b> Datei im Ordner „Downloads“ doppelklicken – sie öffnet sich in Chrome, Edge oder Safari. Kamera erlauben.</li>
+        <li><b>Handy:</b> Heruntergeladene HTML-Dateien bekommen dort meist keinen Kamerazugriff. Am einfachsten am Computer nutzen.</li></ol>
+        <div class="btnrow"><button class="btn gold" id="dlBtn">Live-Version herunterladen</button><button class="btn" id="dlClose">Schließen</button></div>
+      </div>
+      <div class="camwrap" id="camWrap" hidden><div class="camban" id="camBan" hidden></div><video id="vid" playsinline muted hidden></video><canvas id="camcv" hidden></canvas><svg id="camsvg" aria-label="Kamerabild mit Markierungen"></svg></div>
+    </div>
+    <div class="card">
+      <div class="step" id="camStep" aria-live="polite">Kamera starten</div>
+      <div id="liveBar" hidden>
+        <div class="livestat" id="liveStat" aria-live="polite"></div>
+        <div class="camctl" style="margin-bottom:8px">
+          <button class="btn gold" id="trackBtn">Verfolgung pausieren</button>
+          <button class="btn" id="refBtn">Brett neu übernehmen</button>
+        </div>
+      </div>
+      <div class="camctl">
+        <button class="btn" id="scanBtn" disabled>Stellung erkennen (KI)</button>
+        <label class="btn fileb">Neues Foto<input type="file" accept="image/*" capture="environment" id="camFile3" aria-label="Neues Foto"></label>
+        <button class="btn" id="cornBtn" disabled>Ecken automatisch finden</button>
+        <button class="btn" id="rotBtn" disabled>Ecken drehen</button>
+        <button class="btn" id="liveBtn2">Live-Kamera</button>
+      </div>
+      <div style="margin-top:12px"><label class="t">Tipps zeigen für</label><div class="seg" id="segTips"><button data-v="all">Beide Seiten</button><button data-v="w">Nur Weiß</button><button data-v="b">Nur Schwarz</button></div></div>
+      <label class="check" style="margin-top:6px"><input type="checkbox" id="speakChk"> Besten Zug laut ansagen</label>
+      <div style="margin-top:12px"><label class="t">Wer ist am Zug, wenn die Stellung neu ist?</label><div class="seg" id="segCamSide"><button data-v="0">Weiß</button><button data-v="1">Schwarz</button></div></div>
+      <div class="note" id="camMsg">So geht's: Live-Kamera starten, Gerät fest aufstellen und die vier Eckpunkte auf die Ecken der Spielfläche ziehen (a1 = links unten aus Sicht von Weiß). Die Verfolgung startet mit der Stellung aus dem Tab „Brett“ – anfangs die Grundstellung. Weicht dein Brett ab, tippe „Stellung erkennen (KI)“ oder bau sie im Tab „Brett“ auf. Danach einfach spielen.</div>
+      <div class="note" id="camAvail" hidden></div>
+      <div class="rect" id="rectBox" hidden><canvas id="rectPrev" width="240" height="240"></canvas><span class="muted">So sieht die Bilderkennung dein Brett nach dem Entzerren. Liegen die Linien nicht auf den Feldgrenzen, verschiebe die Eckpunkte.</span></div>
+    </div>
+   </div>
+  </section>
+
+  <aside class="panel">
+    <div id="anaView" class="panel">
+      <div class="hero" aria-live="polite">
+        <div class="lbl"><span id="heroLbl">Bester Zug</span><span id="engStat"></span></div>
+        <div class="best" id="best">…</div>
+        <div class="desc" id="bestDesc">Engine wird gestartet</div>
+        <div class="evaltxt"><b id="evalBig"></b><span id="evalTxt"></span></div>
+        <div class="row">
+          <button class="btn dark" id="playBest" disabled>Diesen Zug ausführen</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Varianten des Bots</h2>
+        <div class="lines" id="lines"><div class="muted">Noch keine Berechnung.</div></div>
+        <div class="note" id="sfNote" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="status" id="status">Weiß am Zug</div>
+        <div class="nav">
+          <button class="btn" id="navStart" aria-label="Zum Anfang">«</button>
+          <button class="btn" id="navBack" aria-label="Einen Zug zurück">‹</button>
+          <button class="btn" id="navFwd" aria-label="Einen Zug vor">›</button>
+          <button class="btn" id="navEnd" aria-label="Zum letzten Zug">»</button>
+        </div>
+        <div class="moves" id="moves"></div>
+        <div class="btnrow" style="margin-top:12px">
+          <button class="btn" id="editBtn">Stellung aufbauen</button>
+          <button class="btn" id="flipBtn">Brett drehen</button>
+          <button class="btn" id="newBtn">Neue Partie</button>
+        </div>
+      </div>
+
+      <div class="card set">
+        <div>
+          <label class="t">Bot zieht automatisch für</label>
+          <div class="seg" id="segBot">
+            <button data-v="none">Niemand</button><button data-v="w">Weiß</button><button data-v="b">Schwarz</button>
+          </div>
+        </div>
+        <div>
+          <label class="t">Denkzeit pro Zug</label>
+          <div class="seg" id="segTime">
+            <button data-v="1000">1 s</button><button data-v="3000">3 s</button><button data-v="8000">8 s</button><button data-v="20000">20 s</button>
+          </div>
+        </div>
+        <div>
+          <label class="t">Angezeigte Varianten</label>
+          <div class="seg" id="segMpv"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
+        </div>
+        <div>
+          <label class="t">Engine</label>
+          <div class="seg" id="segEng"><button data-v="sf">Stockfish 10 (stark)</button><button data-v="own">Eingebaut</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="arrowChk"> Pfeile auf dem Brett anzeigen</label>
+        <div>
+          <label class="t" for="fen">Stellung als FEN</label>
+          <div class="fenrow">
+            <input id="fen" spellcheck="false" autocomplete="off">
+            <button class="btn" id="fenLoad">Laden</button>
+            <button class="btn" id="fenCopy">Kopieren</button>
+          </div>
+          <div class="err" id="fenErr"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="editView" class="panel" hidden>
+      <div class="card">
+        <h2>Stellung aufbauen</h2>
+        <p class="muted" style="margin-top:0">Figur wählen und auf ein Feld tippen. Figuren auf dem Brett lassen sich verschieben; vom Brett ziehen entfernt sie.</p>
+        <div class="pal" id="pal"></div>
+      </div>
+      <div class="card set">
+        <div>
+          <label class="t">Am Zug</label>
+          <div class="seg" id="segSide"><button data-v="0">Weiß</button><button data-v="1">Schwarz</button></div>
+        </div>
+        <div>
+          <label class="t">Rochaderechte</label>
+          <label class="check"><input type="checkbox" data-c="1"> Weiß kurz (O-O)</label>
+          <label class="check"><input type="checkbox" data-c="2"> Weiß lang (O-O-O)</label>
+          <label class="check"><input type="checkbox" data-c="4"> Schwarz kurz (O-O)</label>
+          <label class="check"><input type="checkbox" data-c="8"> Schwarz lang (O-O-O)</label>
+        </div>
+        <div class="btnrow">
+          <button class="btn" id="edStart">Grundstellung</button>
+          <button class="btn" id="edClear">Brett leeren</button>
+        </div>
+        <div class="err" id="edErr"></div>
+        <div class="btnrow">
+          <button class="btn gold" id="edDone">Fertig – analysieren</button>
+          <button class="btn" id="edCancel">Abbrechen</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script id="eng">
+/* Eingebaute Schach-Engine: Zuggenerator (0x88), Bewertung, Alpha-Beta-Suche.
+   Läuft im Hauptthread (Regeln, Notation) und als Web Worker (Suche). */
+(function (G) {
+  'use strict';
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const PN = ' pnbrqk', FILES = 'abcdefgh', DE = ' BSLTDK';
+  const NDIR = [33, 31, 18, 14, -33, -31, -18, -14], KDIR = [1, -1, 16, -16, 15, 17, -15, -17];
+  const BDIR = [15, 17, -15, -17], RDIR = [1, -1, 16, -16];
+  const F_EP = 1, F_CASTLE = 2, F_DOUBLE = 4;
+  const mv = (f, t, p, fl) => f | (t << 7) | (p << 14) | (fl << 17);
+  const mFrom = m => m & 127, mTo = m => (m >> 7) & 127, mPromo = m => (m >> 14) & 7, mFlag = m => (m >> 17) & 7;
+  const sqName = s => FILES[s & 7] + ((s >> 4) + 1);
+  const sqParse = n => FILES.indexOf(n[0]) + (n.charCodeAt(1) - 49) * 16;
+
+  let seed = 0x2545F491;
+  function rnd() { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return (t ^ (t >>> 14)) | 0; }
+  const Z1 = new Int32Array(2048), Z2 = new Int32Array(2048);
+  for (let i = 0; i < 2048; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const ZC1 = [], ZC2 = [], ZE1 = [], ZE2 = [];
+  for (let i = 0; i < 16; i++) { ZC1.push(rnd()); ZC2.push(rnd()); }
+  for (let i = 0; i < 8; i++) { ZE1.push(rnd()); ZE2.push(rnd()); }
+  const ZS1 = rnd(), ZS2 = rnd();
+  const CMASK = new Uint8Array(128).fill(15);
+  CMASK[0] = 13; CMASK[7] = 14; CMASK[4] = 12; CMASK[112] = 7; CMASK[119] = 11; CMASK[116] = 3;
+
+  class Pos {
+    constructor(fen) { this.b = new Int8Array(128); this.k = [0, 0]; this.load(fen || START); }
+    load(fen) {
+      const p = String(fen).trim().split(/\s+/), b = this.b;
+      if (!p[0] || p[0].split('/').length !== 8) throw new Error('FEN braucht 8 Reihen');
+      b.fill(0); let r = 7, f = 0;
+      for (const c of p[0]) {
+        if (c === '/') { r--; f = 0; continue; }
+        if (c >= '1' && c <= '8') { f += +c; continue; }
+        const t = PN.indexOf(c.toLowerCase());
+        if (t < 1 || f > 7 || r < 0) throw new Error('Ungültiges Zeichen „' + c + '“ in der FEN');
+        const black = c !== c.toUpperCase() ? 1 : 0;
+        b[r * 16 + f] = t | (black << 3); if (t === 6) this.k[black] = r * 16 + f; f++;
+      }
+      this.side = p[1] === 'b' ? 1 : 0;
+      let c = 0; const cs = p[2] || '-';
+      if (cs.includes('K') && b[4] === 6 && b[7] === 4) c |= 1;
+      if (cs.includes('Q') && b[4] === 6 && b[0] === 4) c |= 2;
+      if (cs.includes('k') && b[116] === 14 && b[119] === 12) c |= 4;
+      if (cs.includes('q') && b[116] === 14 && b[112] === 12) c |= 8;
+      this.castle = c;
+      this.ep = -1;
+      if (p[3] && /^[a-h][36]$/.test(p[3])) {
+        const e = sqParse(p[3]), pawn = this.side ? e + 16 : e - 16;
+        if (b[pawn] === (this.side ? 1 : 9) && !b[e]) this.ep = e;
+      }
+      this.half = parseInt(p[4], 10) || 0; this.full = Math.max(1, parseInt(p[5], 10) || 1);
+      this.u = []; this.rehash(); this.hs = [this.h1];
+    }
+    rehash() {
+      let h1 = 0, h2 = 0;
+      for (let s = 0; s < 120; s++) { if (s & 0x88) { s += 7; continue; } const q = this.b[s]; if (q) { h1 ^= Z1[q * 128 + s]; h2 ^= Z2[q * 128 + s]; } }
+      h1 ^= ZC1[this.castle]; h2 ^= ZC2[this.castle];
+      if (this.ep >= 0) { h1 ^= ZE1[this.ep & 7]; h2 ^= ZE2[this.ep & 7]; }
+      if (this.side) { h1 ^= ZS1; h2 ^= ZS2; }
+      this.h1 = h1; this.h2 = h2;
+    }
+    fen() {
+      let s = '';
+      for (let r = 7; r >= 0; r--) {
+        let e = 0;
+        for (let f = 0; f < 8; f++) {
+          const q = this.b[r * 16 + f];
+          if (!q) { e++; continue; }
+          if (e) { s += e; e = 0; }
+          const ch = PN[q & 7]; s += q & 8 ? ch : ch.toUpperCase();
+        }
+        if (e) s += e; if (r) s += '/';
+      }
+      const c = this.castle;
+      const cs = (c & 1 ? 'K' : '') + (c & 2 ? 'Q' : '') + (c & 4 ? 'k' : '') + (c & 8 ? 'q' : '');
+      return s + ' ' + (this.side ? 'b' : 'w') + ' ' + (cs || '-') + ' ' + (this.ep >= 0 ? sqName(this.ep) : '-') + ' ' + this.half + ' ' + this.full;
+    }
+    /* Fehlertext für ungültige Stellungen (Editor), sonst '' */
+    validate() {
+      const cnt = {}; const b = this.b;
+      for (let s = 0; s < 120; s++) {
+        if (s & 0x88) { s += 7; continue; }
+        const q = b[s]; if (!q) continue; cnt[q] = (cnt[q] || 0) + 1;
+        if ((q & 7) === 1 && ((s >> 4) === 0 || (s >> 4) === 7)) return 'Bauern dürfen nicht auf der 1. oder 8. Reihe stehen.';
+      }
+      if (cnt[6] !== 1) return 'Weiß braucht genau einen König.';
+      if (cnt[14] !== 1) return 'Schwarz braucht genau einen König.';
+      if ((cnt[1] || 0) > 8 || (cnt[9] || 0) > 8) return 'Höchstens acht Bauern pro Seite.';
+      if (this.attacked(this.k[this.side ^ 1], this.side)) return (this.side ? 'Weiß' : 'Schwarz') + ' steht im Schach, obwohl ' + (this.side ? 'Schwarz' : 'Weiß') + ' am Zug ist.';
+      return '';
+    }
+    attacked(sq, c) {
+      const b = this.b, cb = c << 3;
+      let s;
+      if (c === 0) { s = sq - 15; if (!(s & 0x88) && b[s] === 1) return true; s = sq - 17; if (!(s & 0x88) && b[s] === 1) return true; }
+      else { s = sq + 15; if (!(s & 0x88) && b[s] === 9) return true; s = sq + 17; if (!(s & 0x88) && b[s] === 9) return true; }
+      for (let i = 0; i < 8; i++) { s = sq + NDIR[i]; if (!(s & 0x88) && b[s] === (2 | cb)) return true; }
+      for (let i = 0; i < 8; i++) { s = sq + KDIR[i]; if (!(s & 0x88) && b[s] === (6 | cb)) return true; }
+      for (let i = 0; i < 4; i++) {
+        const d = BDIR[i]; s = sq + d;
+        while (!(s & 0x88)) { const q = b[s]; if (q) { if (q === (3 | cb) || q === (5 | cb)) return true; break; } s += d; }
+      }
+      for (let i = 0; i < 4; i++) {
+        const d = RDIR[i]; s = sq + d;
+        while (!(s & 0x88)) { const q = b[s]; if (q) { if (q === (4 | cb) || q === (5 | cb)) return true; break; } s += d; }
+      }
+      return false;
+    }
+    inCheck() { return this.attacked(this.k[this.side], this.side ^ 1); }
+    gen(L, caps) {
+      const b = this.b, us = this.side, them = us ^ 1;
+      for (let sq = 0; sq < 120; sq++) {
+        if (sq & 0x88) { sq += 7; continue; }
+        const p = b[sq]; if (!p || (p >> 3) !== us) continue;
+        const t = p & 7;
+        if (t === 1) {
+          const d = us ? -16 : 16, r = sq >> 4, prR = us ? 1 : 6, stR = us ? 6 : 1, to = sq + d;
+          if (!b[to]) {
+            if (r === prR) { for (let pr = 5; pr >= 2; pr--) { if (caps && pr !== 5) continue; L.push(mv(sq, to, pr, 0)); } }
+            else if (!caps) { L.push(mv(sq, to, 0, 0)); if (r === stR && !b[to + d]) L.push(mv(sq, to + d, 0, F_DOUBLE)); }
+          }
+          for (let k = 0; k < 2; k++) {
+            const c = sq + d + (k ? 1 : -1); if (c & 0x88) continue;
+            const q = b[c];
+            if (q && (q >> 3) === them) {
+              if (r === prR) { for (let pr = 5; pr >= 2; pr--) { if (caps && pr !== 5) continue; L.push(mv(sq, c, pr, 0)); } }
+              else L.push(mv(sq, c, 0, 0));
+            } else if (c === this.ep && !q) L.push(mv(sq, c, 0, F_EP));
+          }
+        } else if (t === 2 || t === 6) {
+          const D = t === 2 ? NDIR : KDIR;
+          for (let i = 0; i < 8; i++) {
+            const s = sq + D[i]; if (s & 0x88) continue; const q = b[s];
+            if (!q) { if (!caps) L.push(mv(sq, s, 0, 0)); } else if ((q >> 3) === them) L.push(mv(sq, s, 0, 0));
+          }
+        } else {
+          const D = t === 3 ? BDIR : t === 4 ? RDIR : KDIR;
+          for (let i = 0; i < D.length; i++) {
+            const d = D[i]; let s = sq + d;
+            while (!(s & 0x88)) {
+              const q = b[s];
+              if (!q) { if (!caps) L.push(mv(sq, s, 0, 0)); }
+              else { if ((q >> 3) === them) L.push(mv(sq, s, 0, 0)); break; }
+              s += d;
+            }
+          }
+        }
+      }
+      if (!caps && this.castle) {
+        const o = us ? 112 : 0, c = this.castle >> (us * 2), rk = 4 | (us << 3);
+        if ((c & 1) && !b[o + 5] && !b[o + 6] && b[o + 7] === rk && !this.attacked(o + 4, them) && !this.attacked(o + 5, them) && !this.attacked(o + 6, them)) L.push(mv(o + 4, o + 6, 0, F_CASTLE));
+        if ((c & 2) && !b[o + 3] && !b[o + 2] && !b[o + 1] && b[o] === rk && !this.attacked(o + 4, them) && !this.attacked(o + 3, them) && !this.attacked(o + 2, them)) L.push(mv(o + 4, o + 2, 0, F_CASTLE));
+      }
+    }
+    make(m) {
+      const b = this.b, f = m & 127, t = (m >> 7) & 127, pr = (m >> 14) & 7, fl = (m >> 17) & 7, us = this.side, p = b[f];
+      let cap = b[t], cs = t;
+      if (fl & F_EP) { cs = us ? t + 16 : t - 16; cap = b[cs]; }
+      this.u.push([m, cap, this.castle, this.ep, this.half, this.h1, this.h2]);
+      let h1 = this.h1 ^ Z1[p * 128 + f], h2 = this.h2 ^ Z2[p * 128 + f];
+      if (cap) { h1 ^= Z1[cap * 128 + cs]; h2 ^= Z2[cap * 128 + cs]; b[cs] = 0; }
+      const np = pr ? (pr | (us << 3)) : p;
+      b[f] = 0; b[t] = np; h1 ^= Z1[np * 128 + t]; h2 ^= Z2[np * 128 + t];
+      if (fl & F_CASTLE) {
+        const rf = t > f ? f + 3 : f - 4, rt = t > f ? f + 1 : f - 1, rk = b[rf];
+        b[rf] = 0; b[rt] = rk;
+        h1 ^= Z1[rk * 128 + rf] ^ Z1[rk * 128 + rt]; h2 ^= Z2[rk * 128 + rf] ^ Z2[rk * 128 + rt];
+      }
+      if ((p & 7) === 6) this.k[us] = t;
+      h1 ^= ZC1[this.castle]; h2 ^= ZC2[this.castle];
+      this.castle &= CMASK[f] & CMASK[t];
+      h1 ^= ZC1[this.castle]; h2 ^= ZC2[this.castle];
+      if (this.ep >= 0) { h1 ^= ZE1[this.ep & 7]; h2 ^= ZE2[this.ep & 7]; }
+      this.ep = fl & F_DOUBLE ? (f + t) >> 1 : -1;
+      if (this.ep >= 0) { h1 ^= ZE1[this.ep & 7]; h2 ^= ZE2[this.ep & 7]; }
+      this.half = (p & 7) === 1 || cap ? 0 : this.half + 1;
+      if (us) this.full++;
+      this.side ^= 1; h1 ^= ZS1; h2 ^= ZS2;
+      this.h1 = h1; this.h2 = h2; this.hs.push(h1);
+      if (this.attacked(this.k[us], this.side)) { this.unmake(); return false; }
+      return true;
+    }
+    unmake() {
+      const u = this.u.pop(), m = u[0], cap = u[1], b = this.b;
+      this.hs.pop();
+      this.side ^= 1; const us = this.side; if (us) this.full--;
+      const f = m & 127, t = (m >> 7) & 127, pr = (m >> 14) & 7, fl = (m >> 17) & 7;
+      const p = pr ? (1 | (us << 3)) : b[t];
+      b[f] = p; b[t] = 0;
+      if (fl & F_EP) b[us ? t + 16 : t - 16] = cap; else b[t] = cap;
+      if (fl & F_CASTLE) {
+        const rf = t > f ? f + 3 : f - 4, rt = t > f ? f + 1 : f - 1;
+        b[rf] = b[rt]; b[rt] = 0;
+      }
+      if ((p & 7) === 6) this.k[us] = f;
+      this.castle = u[2]; this.ep = u[3]; this.half = u[4]; this.h1 = u[5]; this.h2 = u[6];
+    }
+    makeNull() {
+      this.u.push([0, 0, this.castle, this.ep, this.half, this.h1, this.h2]);
+      if (this.ep >= 0) { this.h1 ^= ZE1[this.ep & 7]; this.h2 ^= ZE2[this.ep & 7]; }
+      this.ep = -1; this.half = 0; this.side ^= 1; this.h1 ^= ZS1; this.h2 ^= ZS2; this.hs.push(this.h1);
+    }
+    unmakeNull() {
+      const u = this.u.pop(); this.hs.pop(); this.side ^= 1;
+      this.castle = u[2]; this.ep = u[3]; this.half = u[4]; this.h1 = u[5]; this.h2 = u[6];
+    }
+    legal() {
+      const L = [], R = []; this.gen(L, false);
+      for (const m of L) if (this.make(m)) { this.unmake(); R.push(m); }
+      return R;
+    }
+    isRep() {
+      const n = this.hs.length - 1, h = this.hs[n];
+      for (let i = n - 4; i >= 0 && i >= n - this.half; i -= 2) if (this.hs[i] === h) return true;
+      return false;
+    }
+    repCount() {
+      const n = this.hs.length - 1, h = this.hs[n]; let c = 1;
+      for (let i = n - 2; i >= 0 && i >= n - this.half; i -= 2) if (this.hs[i] === h) c++;
+      return c;
+    }
+    hasPieces(c) {
+      for (let s = 0; s < 120; s++) { if (s & 0x88) { s += 7; continue; } const q = this.b[s]; if (q && (q >> 3) === c && (q & 7) > 1 && (q & 7) < 6) return true; }
+      return false;
+    }
+    insufficient() {
+      let minors = 0;
+      for (let s = 0; s < 120; s++) {
+        if (s & 0x88) { s += 7; continue; } const t = this.b[s] & 7;
+        if (t === 1 || t === 4 || t === 5) return false; if (t === 2 || t === 3) minors++;
+      }
+      return minors <= 1;
+    }
+    uci(m) { return sqName(mFrom(m)) + sqName(mTo(m)) + (mPromo(m) ? PN[mPromo(m)] : ''); }
+    parseUci(u) {
+      if (!u || u.length < 4) return 0;
+      const f = sqParse(u.slice(0, 2)), t = sqParse(u.slice(2, 4)), pr = u[4] ? PN.indexOf(u[4]) : 0;
+      for (const m of this.legal()) if (mFrom(m) === f && mTo(m) === t && mPromo(m) === pr) return m;
+      return 0;
+    }
+    /* Kurznotation mit deutschen Figurenbuchstaben (S, L, T, D, K) */
+    san(m, legal) {
+      legal = legal || this.legal();
+      const b = this.b, f = mFrom(m), t = mTo(m), pr = mPromo(m), fl = mFlag(m), p = b[f] & 7;
+      let s;
+      if (fl & F_CASTLE) s = (t & 7) === 6 ? 'O-O' : 'O-O-O';
+      else {
+        const cap = b[t] || (fl & F_EP);
+        if (p === 1) { s = (cap ? FILES[f & 7] + 'x' : '') + sqName(t) + (pr ? '=' + DE[pr] : ''); }
+        else {
+          s = DE[p];
+          const o = legal.filter(x => x !== m && mTo(x) === t && (b[mFrom(x)] & 7) === p);
+          if (o.length) {
+            const sf = o.some(x => (mFrom(x) & 7) === (f & 7)), sr = o.some(x => (mFrom(x) >> 4) === (f >> 4));
+            s += !sf ? FILES[f & 7] : !sr ? String((f >> 4) + 1) : sqName(f);
+          }
+          s += (cap ? 'x' : '') + sqName(t);
+        }
+      }
+      this.make(m);
+      if (this.inCheck()) s += this.legal().length ? '+' : '#';
+      this.unmake();
+      return s;
+    }
+
+    evaluate() {
+      const b = this.b;
+      const wMin = [8, 8, 8, 8, 8, 8, 8, 8], bMax = [-1, -1, -1, -1, -1, -1, -1, -1];
+      const pc = [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]];
+      let phase = 0, mg = 0, eg = 0, wb = 0, bb = 0, wMat = 0, bMat = 0, wP = 0, bP = 0;
+      for (let s = 0; s < 120; s++) {
+        if (s & 0x88) { s += 7; continue; }
+        const q = b[s]; if ((q & 7) !== 1) continue;
+        const r = s >> 4, f = s & 7;
+        if (q & 8) { pc[1][f]++; if (r > bMax[f]) bMax[f] = r; bP++; }
+        else { pc[0][f]++; if (r < wMin[f]) wMin[f] = r; wP++; }
+      }
+      for (let s = 0; s < 120; s++) {
+        if (s & 0x88) { s += 7; continue; }
+        const q = b[s]; if (!q) continue;
+        const t = q & 7, black = q >> 3, r = s >> 4, f = s & 7;
+        const idx = black ? r * 8 + f : (7 - r) * 8 + f;
+        let m = 0, e = 0;
+        switch (t) {
+          case 1: {
+            m = 100 + PST_P[idx]; e = 120 + PEG[black ? 7 - r : r];
+            const rr = black ? 7 - r : r, own = pc[black], opp = black ? wMin : bMax;
+            let passed = true;
+            for (let ff = Math.max(0, f - 1); ff <= Math.min(7, f + 1); ff++) {
+              if (black ? opp[ff] < r : opp[ff] > r) { passed = false; break; }
+            }
+            if (passed) { m += PASS[rr] >> 1; e += PASS[rr]; }
+            if ((f === 0 || !own[f - 1]) && (f === 7 || !own[f + 1])) { m -= 10; e -= 15; }
+            break;
+          }
+          case 2: m = 320 + PST_N[idx]; e = 300 + PST_N[idx]; phase += 1; break;
+          case 3: m = 330 + PST_B[idx]; e = 320 + PST_B[idx]; phase += 1; if (black) bb++; else wb++; break;
+          case 4: {
+            m = 500 + PST_R[idx]; e = 530 + PST_R[idx] / 2; phase += 2;
+            if (!pc[black][f]) { const op = pc[black ^ 1][f] ? 10 : 22; m += op; e += op >> 1; }
+            break;
+          }
+          case 5: m = 900 + PST_Q[idx]; e = 920 + PST_Q[idx]; phase += 4; break;
+          case 6: m = PST_KM[idx]; e = PST_KE[idx]; break;
+        }
+        if (t > 1 && t < 6) { if (black) bMat += m; else wMat += m; }
+        if (black) { mg -= m; eg -= e; } else { mg += m; eg += e; }
+      }
+      for (let f = 0; f < 8; f++) {
+        if (pc[0][f] > 1) { mg -= 12 * (pc[0][f] - 1); eg -= 20 * (pc[0][f] - 1); }
+        if (pc[1][f] > 1) { mg += 12 * (pc[1][f] - 1); eg += 20 * (pc[1][f] - 1); }
+      }
+      if (wb > 1) { mg += 30; eg += 50; }
+      if (bb > 1) { mg -= 30; eg -= 50; }
+      if (phase > 24) phase = 24;
+      let sc = ((mg * phase + eg * (24 - phase)) / 24) | 0;
+      if (!wP && !bP && wMat < 400 && bMat < 400) return 0;
+      if (sc > 0 && !wP && wMat < 400) sc >>= 3;
+      if (sc < 0 && !bP && bMat < 400) sc = -((-sc) >> 3);
+      return (this.side ? -sc : sc) + 10;
+    }
+  }
+
+  const PST_P = [0, 0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50, 50, 10, 10, 20, 30, 30, 20, 10, 10, 5, 5, 10, 25, 25, 10, 5, 5, 0, 0, 0, 20, 20, 0, 0, 0, 5, -5, -10, 0, 0, -10, -5, 5, 5, 10, 10, -20, -20, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0];
+  const PST_N = [-50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0, 10, 15, 15, 10, 0, -30, -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 10, 15, 15, 10, 5, -30, -40, -20, 0, 5, 5, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50];
+  const PST_B = [-20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 10, 10, 10, 10, 0, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 5, 0, 0, 0, 0, 5, -10, -20, -10, -10, -10, -10, -10, -10, -20];
+  const PST_R = [0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, 10, 10, 10, 10, 5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 0, 0, 0, 5, 5, 0, 0, 0];
+  const PST_Q = [-20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10, -5, 0, 5, 5, 5, 5, 0, -5, 0, 0, 5, 5, 5, 5, 0, -5, -10, 5, 5, 5, 5, 5, 0, -10, -10, 0, 5, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20];
+  const PST_KM = [-30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -20, -30, -30, -40, -40, -30, -30, -20, -10, -20, -20, -20, -20, -20, -20, -10, 20, 20, 0, 0, 0, 0, 20, 20, 20, 30, 10, 0, 0, 10, 30, 20];
+  const PST_KE = [-50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -30, 0, 0, 0, 0, -30, -30, -50, -30, -30, -30, -30, -30, -30, -50];
+  const PEG = [0, 0, 5, 10, 20, 35, 60, 0];
+  const PASS = [0, 5, 10, 20, 35, 60, 100, 0];
+
+  /* ---------- Suche ---------- */
+  const INF = 32000, MATE = 31000, MAXPLY = 64, MB = MATE - 200;
+  const VAL = [0, 100, 320, 330, 500, 900, 0];
+  function Searcher(pos) {
+    const TTS = 1 << 19, TM = TTS - 1;
+    const tk = new Int32Array(TTS), tmv = new Int32Array(TTS), tsc = new Int16Array(TTS), tdp = new Int8Array(TTS), tfl = new Int8Array(TTS);
+    const killers = new Int32Array(MAXPLY * 2), hist = new Int32Array(16 * 128);
+    const pvT = new Int32Array(MAXPLY * MAXPLY), pvL = new Int32Array(MAXPLY + 1);
+    const ML = [], SL = [];
+    for (let i = 0; i <= MAXPLY; i++) { ML.push([]); SL.push([]); }
+    let nodes = 0, stop = false, deadline = 0, canStop = false;
+    const b = pos.b;
+
+    function score(L, S, ttm, ply) {
+      S.length = L.length;
+      for (let i = 0; i < L.length; i++) {
+        const m = L[i];
+        if (m === ttm) { S[i] = 3e6; continue; }
+        const cap = b[mTo(m)];
+        if (cap || (mFlag(m) & F_EP)) S[i] = 2e6 + ((cap & 7) || 1) * 16 - (b[mFrom(m)] & 7);
+        else if (mPromo(m)) S[i] = 1.9e6 + mPromo(m);
+        else if (m === killers[ply * 2]) S[i] = 1.8e6;
+        else if (m === killers[ply * 2 + 1]) S[i] = 1.7e6;
+        else S[i] = hist[b[mFrom(m)] * 128 + mTo(m)];
+      }
+    }
+    function pick(L, S, i) {
+      let bi = i;
+      for (let j = i + 1; j < L.length; j++) if (S[j] > S[bi]) bi = j;
+      if (bi !== i) { let t = L[i]; L[i] = L[bi]; L[bi] = t; t = S[i]; S[i] = S[bi]; S[bi] = t; }
+    }
+    function tick() { if ((++nodes & 2047) === 0 && canStop && Date.now() > deadline) stop = true; }
+
+    function qs(alpha, beta, ply) {
+      pvL[ply] = ply; tick(); if (stop) return 0;
+      const sp = pos.evaluate();
+      if (ply >= MAXPLY - 1 || sp >= beta) return sp;
+      if (sp > alpha) alpha = sp;
+      const L = ML[ply], S = SL[ply]; L.length = 0; pos.gen(L, true); score(L, S, 0, ply);
+      for (let i = 0; i < L.length; i++) {
+        pick(L, S, i); const m = L[i];
+        if (!mPromo(m) && sp + VAL[b[mTo(m)] & 7] + 200 < alpha && !(mFlag(m) & F_EP)) continue;
+        if (!pos.make(m)) continue;
+        const s = -qs(-beta, -alpha, ply + 1);
+        pos.unmake(); if (stop) return 0;
+        if (s > alpha) { if (s >= beta) return s; alpha = s; }
+      }
+      return alpha;
+    }
+
+    function nm(depth, alpha, beta, ply, nullOk) {
+      const pvNode = beta - alpha > 1;
+      pvL[ply] = ply;
+      if (pos.half >= 100 || pos.isRep()) return 0;
+      alpha = Math.max(alpha, -MATE + ply); beta = Math.min(beta, MATE - ply - 1);
+      if (alpha >= beta) return alpha;
+      const inC = pos.inCheck(); if (inC) depth++;
+      if (depth <= 0) return qs(alpha, beta, ply);
+      tick(); if (stop) return 0;
+      if (ply >= MAXPLY - 1) return pos.evaluate();
+      const idx = pos.h1 & TM; let ttm = 0;
+      if (tfl[idx] && tk[idx] === pos.h2) {
+        ttm = tmv[idx];
+        if (!pvNode && tdp[idx] >= depth) {
+          let s = tsc[idx]; if (s > MB) s -= ply; else if (s < -MB) s += ply;
+          const fl = tfl[idx];
+          if (fl === 1 || (fl === 2 && s >= beta) || (fl === 3 && s <= alpha)) return s;
+        }
+      }
+      if (!pvNode && !inC && Math.abs(beta) < MB) {
+        const se = pos.evaluate();
+        if (depth <= 3 && se - 110 * depth >= beta) return se;
+        if (nullOk && depth >= 3 && se >= beta && pos.hasPieces(pos.side)) {
+          pos.makeNull();
+          const s = -nm(depth - 1 - (depth > 6 ? 3 : 2), -beta, -beta + 1, ply + 1, false);
+          pos.unmakeNull();
+          if (stop) return 0;
+          if (s >= beta) return s >= MB ? beta : s;
+        }
+      }
+      const L = ML[ply], S = SL[ply]; L.length = 0; pos.gen(L, false); score(L, S, ttm, ply);
+      let legal = 0, best = -INF, bm = 0;
+      const a0 = alpha;
+      for (let i = 0; i < L.length; i++) {
+        pick(L, S, i); const m = L[i];
+        const quiet = !b[mTo(m)] && !(mFlag(m) & F_EP) && !mPromo(m);
+        if (!pos.make(m)) continue;
+        legal++;
+        let s;
+        if (legal === 1) s = -nm(depth - 1, -beta, -alpha, ply + 1, true);
+        else {
+          let red = 0;
+          if (depth >= 3 && legal > 3 && quiet && !inC && m !== killers[ply * 2] && !pos.inCheck()) red = legal > 10 ? 2 : 1;
+          s = -nm(depth - 1 - red, -alpha - 1, -alpha, ply + 1, true);
+          if (!stop && s > alpha && red) s = -nm(depth - 1, -alpha - 1, -alpha, ply + 1, true);
+          if (!stop && s > alpha && s < beta) s = -nm(depth - 1, -beta, -alpha, ply + 1, true);
+        }
+        pos.unmake();
+        if (stop) return 0;
+        if (s > best) {
+          best = s; bm = m;
+          if (s > alpha) {
+            alpha = s;
+            const o = ply * MAXPLY, c = (ply + 1) * MAXPLY;
+            pvT[o + ply] = m;
+            for (let j = ply + 1; j < pvL[ply + 1]; j++) pvT[o + j] = pvT[c + j];
+            pvL[ply] = Math.max(ply + 1, pvL[ply + 1]);
+            if (s >= beta) {
+              if (quiet) {
+                if (killers[ply * 2] !== m) { killers[ply * 2 + 1] = killers[ply * 2]; killers[ply * 2] = m; }
+                hist[b[mFrom(m)] * 128 + mTo(m)] += depth * depth;
+              }
+              break;
+            }
+          }
+        }
+      }
+      if (!legal) return inC ? -MATE + ply : 0;
+      let st = best; if (st > MB) st += ply; else if (st < -MB) st -= ply;
+      tk[idx] = pos.h2; tmv[idx] = bm; tsc[idx] = st; tdp[idx] = depth;
+      tfl[idx] = best >= beta ? 2 : best > a0 ? 1 : 3;
+      return best;
+    }
+
+    /* opts: {time ms, depth, multipv}; onInfo erhält nach jeder Tiefe das Ergebnis */
+    this.go = function (opts, onInfo) {
+      const t0 = Date.now(), time = opts.time || 1000;
+      deadline = t0 + time; stop = false; nodes = 0;
+      const maxD = Math.min(opts.depth || 60, MAXPLY - 4);
+      const root = pos.legal();
+      if (!root.length) return null;
+      const mpv = Math.min(Math.max(1, opts.multipv || 1), root.length);
+      let order = root.slice(), result = null;
+      for (let d = 1; d <= maxD; d++) {
+        canStop = d > 1;
+        const lines = [], ex = new Set();
+        for (let k = 0; k < mpv && !stop; k++) {
+          let alpha = -INF, best = -INF, bm = 0, pv = [], n = 0;
+          for (const m of order) {
+            if (ex.has(m)) continue;
+            pos.make(m); n++;
+            let s;
+            if (n === 1) s = -nm(d - 1, -INF, -alpha, 1, true);
+            else {
+              s = -nm(d - 1, -alpha - 1, -alpha, 1, true);
+              if (!stop && s > alpha) s = -nm(d - 1, -INF, -alpha, 1, true);
+            }
+            pos.unmake();
+            if (stop) break;
+            if (s > best) {
+              best = s; bm = m; pv = [m];
+              for (let j = 1; j < pvL[1]; j++) pv.push(pvT[MAXPLY + j]);
+              alpha = s;
+            }
+          }
+          if (stop) break;
+          ex.add(bm); lines.push({ m: bm, score: best, pv });
+        }
+        if (stop) break;
+        order = lines.map(l => l.m).concat(order.filter(m => !ex.has(m)));
+        result = { depth: d, lines, nodes, time: Date.now() - t0 };
+        if (onInfo) onInfo(result);
+        const el = Date.now() - t0;
+        if (el > time * 0.5) break;
+        if (root.length === 1 && d >= 4) break;
+        if (Math.abs(lines[0].score) > MB && d >= 2 * (MATE - Math.abs(lines[0].score)) + 2) break;
+      }
+      if (result) { result.nodes = nodes; result.time = Date.now() - t0; }
+      return result;
+    };
+  }
+
+  function fmtScore(s) {
+    if (Math.abs(s) > MB) { const pl = MATE - Math.abs(s); return { mate: (s > 0 ? 1 : -1) * Math.ceil(pl / 2) }; }
+    return { cp: s };
+  }
+
+  function pack(p, r) {
+    return { depth: r.depth, nodes: r.nodes, time: r.time, nps: Math.round(r.nodes / Math.max(1, r.time) * 1000),
+      lines: r.lines.map(l => Object.assign({ pv: l.pv.map(x => p.uci(x)) }, fmtScore(l.score))) };
+  }
+  const API = { Pos, Searcher, START, sqName, sqParse, mFrom, mTo, mPromo, mFlag, F_EP, F_CASTLE, fmtScore, pack };
+  G.Chess = API;
+
+  if (typeof WorkerGlobalScope !== 'undefined' && G instanceof WorkerGlobalScope) {
+    G.onmessage = function (e) {
+      const d = e.data;
+      if (!d || d.cmd !== 'go') return;
+      const p = new Pos(d.fen);
+      for (const u of d.moves || []) { const m = p.parseUci(u); if (!m) break; p.make(m); }
+      const S = new Searcher(p);
+      const res = S.go({ time: d.time, depth: d.depth, multipv: d.multipv }, r => G.postMessage({ type: 'info', id: d.id, info: pack(p, r) }));
+      G.postMessage({ type: 'done', id: d.id, info: res ? pack(p, res) : null });
+    };
+  }
+})(typeof self !== 'undefined' ? self : globalThis);
+
+</script>
+<script>
+{
+const PAGE_HTML = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+const C = window.Chess, Pos = C.Pos;
+const $ = id => document.getElementById(id);
+const FILL = ['', '♟', '♞', '♝', '♜', '♛', '♚'];
+const LINE = ['', '♙', '♘', '♗', '♖', '♕', '♔'];
+const VS = '︎';
+const NAMES = ['', 'Bauer', 'Springer', 'Läufer', 'Turm', 'Dame', 'König'];
+const KEY = 'schach-analyse-v1';
+const SF_URL = window.__SF_URL || 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js';
+
+const S = { startFen: C.START, moves: [], cur: 0, time: 3000, mpv: 3, engine: 'sf', bot: 'none', arrows: true, flip: false, tips: 'all', speak: false };
+try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && typeof s === 'object') Object.assign(S, s); } catch (e) {}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+let pos, legal = [], over = '', sel = -1, edit = null, ana = null, hover = -1, drag = null, botTimer = 0;
+
+const pieceHtml = q => q ? `<span class="pc ${q & 8 ? 'k' : 'w'}"><i>${FILL[q & 7]}${VS}</i><b>${LINE[q & 7]}${VS}</b></span>` : '';
+const dcol = sq => S.flip ? 7 - (sq & 7) : sq & 7;
+const drow = sq => S.flip ? sq >> 4 : 7 - (sq >> 4);
+const num = (v, d) => v.toFixed(d).replace('.', ',').replace('-', '−');
+
+function replay() {
+  let p;
+  try { p = new Pos(S.startFen); if (p.validate()) throw 0; } catch (e) { S.startFen = C.START; p = new Pos(C.START); }
+  const ok = [];
+  for (const m of S.moves) { const x = p.parseUci(m && m.uci); if (!x) break; ok.push({ uci: m.uci, san: p.san(x) }); p.make(x); }
+  S.moves = ok; S.cur = Math.max(0, Math.min(S.cur | 0, ok.length));
+}
+function posAt(n) { const p = new Pos(S.startFen); for (let i = 0; i < n; i++) p.make(p.parseUci(S.moves[i].uci)); return p; }
+
+/* ---------- Brett ---------- */
+const boardEl = $('board');
+for (let i = 0; i < 64; i++) boardEl.appendChild(document.createElement('div'));
+
+function renderBoard() {
+  const b = edit ? edit.b : pos.b;
+  const last = !edit && S.cur ? S.moves[S.cur - 1].uci : '';
+  const lf = last ? C.sqParse(last.slice(0, 2)) : -1, lt = last ? C.sqParse(last.slice(2, 4)) : -1;
+  const tg = new Map();
+  if (!edit && sel >= 0) for (const m of legal) if (C.mFrom(m) === sel) tg.set(C.mTo(m), true);
+  const chk = !edit && pos.inCheck() ? pos.k[pos.side] : -1;
+  for (let i = 0; i < 64; i++) {
+    const row = i >> 3, col = i & 7, rank = S.flip ? row : 7 - row, file = S.flip ? 7 - col : col, sq = rank * 16 + file;
+    const el = boardEl.children[i];
+    let c = 'sq' + ((rank + file) & 1 ? '' : ' d');
+    if (sq === lf || sq === lt) c += ' lm';
+    if (sq === sel) c += ' sel';
+    if (sq === chk) c += ' chk';
+    el.className = c; el.dataset.sq = sq;
+    let h = '';
+    if (col === 0) h += `<em class="rk">${rank + 1}</em>`;
+    if (row === 7) h += `<em class="fl">${'abcdefgh'[file]}</em>`;
+    h += pieceHtml(b[sq]);
+    if (tg.has(sq)) h += b[sq] || (pos.ep === sq && (b[sel] & 7) === 1) ? '<i class="ring"></i>' : '<i class="dot"></i>';
+    el.innerHTML = h;
+    if (drag && drag.moved && drag.from === sq) { const p = el.querySelector('.pc'); if (p) p.classList.add('ghost'); }
+  }
+  renderArrows();
+}
+
+function arrowPath(f, t, w) {
+  const x1 = dcol(f) + .5, y1 = drow(f) + .5, x2 = dcol(t) + .5, y2 = drow(t) + .5;
+  const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+  const hl = Math.min(.44, L * .45), hw = w * 2.5, ex = x2 - ux * .08, ey = y2 - uy * .08;
+  const sx = x1 + ux * .22, sy = y1 + uy * .22, bx = ex - ux * hl, by = ey - uy * hl;
+  const P = [[sx + nx * w / 2, sy + ny * w / 2], [bx + nx * w / 2, by + ny * w / 2], [bx + nx * hw / 2, by + ny * hw / 2], [ex, ey], [bx - nx * hw / 2, by - ny * hw / 2], [bx - nx * w / 2, by - ny * w / 2], [sx - nx * w / 2, sy - ny * w / 2]];
+  return P.map(p => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(' ');
+}
+function renderArrows() {
+  const svg = $('arrows');
+  if (edit || over || !ana || !S.arrows || !ana.lines.length) { svg.innerHTML = ''; return; }
+  let h = '';
+  for (let i = ana.lines.length - 1; i >= 0; i--) {
+    const u = ana.lines[i].pv[0]; if (!u) continue;
+    const f = C.sqParse(u.slice(0, 2)), t = C.sqParse(u.slice(2, 4));
+    if (f === t) continue;
+    const cls = hover === i ? 'hi' : i ? 'a1' : 'a0';
+    h += `<polygon class="${cls}" points="${arrowPath(f, t, i ? .12 : .2)}"/>`;
+  }
+  svg.innerHTML = h;
+}
+
+/* ---------- Analyse-Anzeige ---------- */
+function whiteScore(l, side) { return l.mate != null ? { mate: side ? -l.mate : l.mate } : { cp: side ? -l.cp : l.cp }; }
+function scoreText(w) { return w.mate != null ? (w.mate > 0 ? '' : '−') + 'M' + Math.abs(w.mate) : (w.cp > 0 ? '+' : '') + num(w.cp / 100, 2); }
+function verdict(w) {
+  if (w.mate != null) { const who = w.mate > 0 ? 'Weiß' : 'Schwarz', n = Math.abs(w.mate); return n === 1 ? who + ' setzt im nächsten Zug matt' : who + ' setzt in ' + n + ' Zügen matt'; }
+  const a = Math.abs(w.cp), who = w.cp > 0 ? 'Weiß' : 'Schwarz';
+  if (a < 35) return 'Ausgeglichene Stellung';
+  if (a < 110) return 'Leichter Vorteil für ' + who;
+  if (a < 260) return 'Klarer Vorteil für ' + who;
+  return 'Entscheidender Vorteil für ' + who;
+}
+function pvSan(pv, max) {
+  const p = new Pos(pos.fen()); let out = '', n = p.full;
+  for (let i = 0; i < pv.length && i < max; i++) {
+    const m = p.parseUci(pv[i]); if (!m) break;
+    if (p.side === 0) out += n + '. '; else if (i === 0) out += n + '… ';
+    out += p.san(m) + ' '; if (p.side === 1) n++; p.make(m);
+  }
+  return out.trim();
+}
+function describe(uci) {
+  const m = pos.parseUci(uci); if (!m) return '';
+  const f = C.mFrom(m), t = C.mTo(m), pc = pos.b[f] & 7, san = pos.san(m);
+  let d;
+  if (C.mFlag(m) & C.F_CASTLE) d = (t & 7) === 6 ? 'Kurze Rochade' : 'Lange Rochade';
+  else {
+    const cap = pos.b[t] || (C.mFlag(m) & C.F_EP);
+    d = NAMES[pc] + ' ' + C.sqName(f) + (cap ? ' schlägt ' + (pos.b[t] ? NAMES[pos.b[t] & 7] + ' auf ' : 'en passant auf ') : ' nach ') + C.sqName(t);
+    if (C.mPromo(m)) d += ', wird zur ' + NAMES[C.mPromo(m)];
+  }
+  if (san.endsWith('#')) d += ' – Schachmatt!'; else if (san.endsWith('+')) d += ' – mit Schach';
+  return { san, d };
+}
+function fmtNps(n) { return n >= 1e6 ? num(n / 1e6, 1) + ' Mio.' : Math.round(n / 1000) + ' Tsd.'; }
+
+function renderAna() { renderAna0(); renderCam(); }
+function renderAna0() {
+  const best = $('best'), desc = $('bestDesc'), play = $('playBest');
+  const engName = curEngine() === 'sf' ? 'Stockfish 10' : 'Eingebaute Engine';
+  $('heroLbl').textContent = botToMove() ? 'Der Bot zieht' : 'Bester Zug';
+  if (over) {
+    best.textContent = over === 'mate' ? 'Matt' : 'Remis';
+    desc.textContent = { mate: (pos.side ? 'Weiß' : 'Schwarz') + ' hat gewonnen.', stale: 'Patt – kein legaler Zug, aber kein Schach.', fifty: '50-Züge-Regel erreicht.', rep: 'Dreimalige Stellungswiederholung.', ins: 'Kein Mattmaterial mehr vorhanden.' }[over];
+    $('evalBig').textContent = ''; $('evalTxt').textContent = ''; $('engStat').textContent = '';
+    play.disabled = true; $('lines').innerHTML = '<div class="muted">Die Partie ist beendet.</div>';
+    setBar(over === 'mate' ? { mate: pos.side ? 1 : -1 } : { cp: 0 }); renderArrows(); return;
+  }
+  if (!ana || !ana.lines.length) {
+    best.textContent = '…'; desc.innerHTML = '<span class="pulse"></span>' + engName + ' rechnet';
+    $('evalBig').textContent = ''; $('evalTxt').textContent = ''; $('engStat').textContent = '';
+    play.disabled = true; renderArrows(); return;
+  }
+  const l0 = ana.lines[0], w0 = whiteScore(l0, pos.side), info = describe(l0.pv[0]);
+  best.textContent = info.san || l0.pv[0];
+  desc.textContent = info.d || '';
+  $('evalBig').textContent = scoreText(w0);
+  $('evalTxt').textContent = verdict(w0);
+  $('engStat').innerHTML = (ana.done ? '' : '<span class="pulse"></span>') + 'Tiefe ' + (ana.depth || 0) + (ana.nps ? ' · ' + fmtNps(ana.nps) + ' Stellungen/s' : '');
+  play.disabled = false;
+  $('lines').innerHTML = ana.lines.map((l, i) => {
+    const w = whiteScore(l, pos.side), good = w.mate != null ? w.mate > 0 : w.cp >= 0;
+    return `<button class="ln" data-i="${i}"><b class="chip${good ? '' : ' b'}">${scoreText(w)}</b><span>${pvSan(l.pv, 12)}</span></button>`;
+  }).join('');
+  setBar(w0); renderArrows();
+}
+function setBar(w) {
+  let pct;
+  if (w.mate != null) pct = w.mate > 0 ? 100 : 0;
+  else pct = 50 + 50 * (2 / (1 + Math.exp(-w.cp / 260)) - 1);
+  pct = Math.max(2, Math.min(98, pct));
+  if (w.mate != null) pct = w.mate > 0 ? 100 : 0;
+  $('evalfill').style.height = pct + '%';
+  const n = $('evalnum'); n.textContent = scoreText(w);
+  const whiteLeads = pct >= 50, atBottom = whiteLeads !== S.flip;
+  n.style.top = atBottom ? 'auto' : '0'; n.style.bottom = atBottom ? '0' : 'auto';
+  n.style.color = whiteLeads ? '#1d1813' : '#f7f3ea';
+  $('evalbar').classList.toggle('flip', S.flip);
+}
+
+/* ---------- Panel ---------- */
+function renderMoves() {
+  const el = $('moves'), p0 = new Pos(S.startFen);
+  if (!S.moves.length) { el.innerHTML = '<div class="empty">Noch keine Züge. Ziehe eine Figur auf dem Brett.</div>'; }
+  else {
+    let h = '', n = p0.full, i = 0;
+    if (p0.side === 1) { h += `<span class="no">${n}.</span><span class="mv">…</span>`; }
+    for (; i < S.moves.length; i++) {
+      const white = (p0.side + i) % 2 === 0;
+      if (white) h += `<span class="no">${n}.</span>`;
+      h += `<button class="mv${i + 1 === S.cur ? ' on' : ''}" data-i="${i + 1}">${S.moves[i].san}</button>`;
+      if (!white) n++;
+    }
+    el.innerHTML = h;
+    const on = el.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  }
+  let st = (pos.side ? 'Schwarz' : 'Weiß') + ' am Zug';
+  if (over === 'mate') st = 'Schachmatt – ' + (pos.side ? 'Weiß' : 'Schwarz') + ' gewinnt';
+  else if (over) st = 'Remis';
+  else if (pos.inCheck()) st += ' – Schach!';
+  if (S.cur < S.moves.length) st += ' · Zug ' + S.cur + ' von ' + S.moves.length;
+  $('status').textContent = st;
+  $('navStart').disabled = $('navBack').disabled = S.cur === 0;
+  $('navFwd').disabled = $('navEnd').disabled = S.cur === S.moves.length;
+  $('fen').value = pos.fen();
+}
+function renderSettings() {
+  const segs = { segBot: S.bot, segTime: String(S.time), segMpv: String(S.mpv), segEng: S.engine };
+  for (const id in segs) for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === segs[id]);
+  $('arrowChk').checked = S.arrows;
+}
+
+/* ---------- Ablauf ---------- */
+function positionChanged() {
+  clearTimeout(botTimer);
+  pos = posAt(S.cur); legal = pos.legal(); sel = -1; ana = null; hover = -1;
+  if (!Live.fromTracker) Live.ref = null;
+  over = !legal.length ? (pos.inCheck() ? 'mate' : 'stale') : pos.half >= 100 ? 'fifty' : pos.repCount() >= 3 ? 'rep' : pos.insufficient() ? 'ins' : '';
+  save(); renderBoard(); renderMoves(); renderAna(); analyze();
+}
+function playUci(uci) {
+  const m = pos.parseUci(uci); if (!m) return false;
+  if (S.moves[S.cur] && S.moves[S.cur].uci === uci) S.cur++;
+  else { S.moves = S.moves.slice(0, S.cur); S.moves.push({ uci, san: pos.san(m) }); S.cur++; }
+  positionChanged(); return true;
+}
+function botToMove() { return !edit && !over && S.cur === S.moves.length && (S.bot === 'w' ? pos.side === 0 : S.bot === 'b' ? pos.side === 1 : false); }
+
+/* ---------- Engines ---------- */
+let jobSeq = 0, curJob = null, ownUrl = '';
+function curEngine() { return S.engine === 'sf' && SF.state !== 'failed' ? 'sf' : 'own'; }
+function onInfo(info, done) {
+  if (!curJob || !info || !info.lines || !info.lines.length) { if (done && curJob) renderAna(); return; }
+  ana = Object.assign({}, info, { done });
+  renderAna();
+  if (done && botToMove() && !(Live.on && Cam.live)) { const u = ana.lines[0].pv[0]; botTimer = setTimeout(() => playUci(u), 350); }
+  if (done && S.speak && !over && tipFor(pos.side)) {
+    const k = pos.fen(); if (Live.spoken !== k) { Live.spoken = k; const i = describe(ana.lines[0].pv[0]); if (i) speak((botToMove() ? 'Der Bot zieht: ' : '') + i.d.replace(' – ', '. ')); }
+  }
+}
+function runMain(job) {
+  setTimeout(() => {
+    if (job !== curJob) return;
+    const p = new Pos(job.fen); for (const u of job.moves) p.make(p.parseUci(u));
+    const r = new C.Searcher(p).go({ time: Math.min(job.time, 1500), multipv: job.mpv });
+    if (job === curJob) onInfo(r && C.pack(p, r), true);
+  }, 40);
+}
+const Own = {
+  w: null, busy: false,
+  start(job) {
+    if (this.busy) this.stop();
+    if (!this.w) {
+      try {
+        if (!ownUrl) ownUrl = URL.createObjectURL(new Blob([$('eng').textContent], { type: 'text/javascript' }));
+        this.w = new Worker(ownUrl);
+        this.w.onmessage = e => { const d = e.data; if (d.type === 'done') this.busy = false; if (!curJob || d.id !== curJob.id) return; onInfo(d.info, d.type === 'done'); };
+        this.w.onerror = e => { e.preventDefault(); this.w = null; this.busy = false; if (curJob) runMain(curJob); };
+      } catch (e) { this.w = null; return runMain(job); }
+    }
+    this.busy = true;
+    this.w.postMessage({ cmd: 'go', id: job.id, fen: job.fen, moves: job.moves, time: job.time, multipv: job.mpv });
+  },
+  stop() { if (this.busy && this.w) { this.w.terminate(); this.w = null; } this.busy = false; }
+};
+const SF = {
+  w: null, state: 'idle', busy: false, job: null, pending: null, lines: {}, nps: 0, ft: 0, to: 0,
+  load() {
+    if (this.state !== 'idle') return;
+    this.state = 'loading';
+    try {
+      const url = URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(SF_URL) + ');'], { type: 'text/javascript' }));
+      this.w = new Worker(url);
+    } catch (e) { return this.fail(); }
+    this.w.onmessage = e => this.recv(String(e.data));
+    this.w.onerror = e => { if (e.preventDefault) e.preventDefault(); this.fail(); };
+    this.to = setTimeout(() => this.fail(), 20000);
+    this.w.postMessage('uci');
+  },
+  fail() {
+    if (this.state === 'failed') return;
+    clearTimeout(this.to); this.state = 'failed'; this.busy = false;
+    try { if (this.w) this.w.terminate(); } catch (e) {}
+    this.w = null; this.pending = null;
+    const n = $('sfNote'); n.hidden = false;
+    n.textContent = 'Stockfish konnte hier nicht geladen werden – die eingebaute Engine rechnet stattdessen.';
+    renderSettings();
+    if (curJob) Own.start(curJob);
+  },
+  recv(l) {
+    if (l === 'uciok') {
+      clearTimeout(this.to); this.state = 'ready';
+      this.w.postMessage('setoption name Hash value 32');
+      this.w.postMessage('setoption name Contempt value 0');
+      if (this.pending) { const j = this.pending; this.pending = null; this.run(j); }
+      return;
+    }
+    if (l.startsWith('bestmove')) {
+      this.busy = false;
+      if (this.pending) { const j = this.pending; this.pending = null; this.run(j); return; }
+      if (this.job && curJob && this.job.id === curJob.id) this.flush(true);
+      return;
+    }
+    if (!l.startsWith('info ') || this.pending || !this.job) return;
+    const t = l.split(' ');
+    let depth = 0, k = 1, cp = null, mate = null, pv = null, bound = false;
+    for (let i = 1; i < t.length; i++) {
+      const w = t[i];
+      if (w === 'depth') depth = +t[++i];
+      else if (w === 'multipv') k = +t[++i];
+      else if (w === 'score') { const ty = t[++i], v = +t[++i]; if (ty === 'cp') cp = v; else mate = v; }
+      else if (w === 'lowerbound' || w === 'upperbound') bound = true;
+      else if (w === 'nps') this.nps = +t[++i];
+      else if (w === 'pv') { pv = t.slice(i + 1); break; }
+    }
+    if (!pv || !pv.length || bound || (cp === null && mate === null)) return;
+    this.lines[k] = mate !== null ? { mate, pv, depth } : { cp, pv, depth };
+    if (!this.ft) this.ft = setTimeout(() => { this.ft = 0; if (this.job && curJob && this.job.id === curJob.id && this.busy) this.flush(false); }, 160);
+  },
+  flush(done) {
+    const ls = Object.keys(this.lines).map(Number).sort((a, b) => a - b).map(k => this.lines[k]).slice(0, this.job.mpv);
+    onInfo({ depth: ls.length ? ls[0].depth : 0, nps: this.nps, lines: ls }, done);
+  },
+  start(job) {
+    if (this.state === 'failed') return Own.start(job);
+    if (this.state !== 'ready') { this.pending = job; this.load(); return; }
+    if (this.busy) { this.pending = job; this.w.postMessage('stop'); return; }
+    this.run(job);
+  },
+  run(job) {
+    this.job = job; this.lines = {}; this.busy = true;
+    this.w.postMessage('setoption name MultiPV value ' + job.mpv);
+    this.w.postMessage('position fen ' + job.fen + (job.moves.length ? ' moves ' + job.moves.join(' ') : ''));
+    this.w.postMessage('go movetime ' + job.time);
+  },
+  stop() { this.pending = null; if (this.busy && this.w) this.w.postMessage('stop'); }
+};
+function stopAll() { curJob = null; Own.stop(); SF.stop(); }
+function analyze() {
+  stopAll();
+  if (edit || over) return;
+  curJob = { id: ++jobSeq, fen: S.startFen, moves: S.moves.slice(0, S.cur).map(m => m.uci), time: S.time, mpv: S.mpv };
+  if (curEngine() === 'sf') SF.start(curJob); else Own.start(curJob);
+}
+
+/* ---------- Eingabe auf dem Brett ---------- */
+function sqAt(x, y) {
+  const r = boardEl.getBoundingClientRect();
+  if (x < r.left || y < r.top || x >= r.right || y >= r.bottom) return -1;
+  const col = Math.floor((x - r.left) / r.width * 8), row = Math.floor((y - r.top) / r.height * 8);
+  const rank = S.flip ? row : 7 - row, file = S.flip ? 7 - col : col;
+  return rank * 16 + file;
+}
+function tryMove(f, t) {
+  const c = legal.filter(m => C.mFrom(m) === f && C.mTo(m) === t);
+  if (!c.length) return false;
+  if (c.length > 1) { askPromo(f, t); return true; }
+  playUci(pos.uci(c[0])); return true;
+}
+function askPromo(f, t) {
+  const box = $('promo'), btns = $('promoBtns'), black = pos.side << 3;
+  btns.innerHTML = [5, 4, 3, 2].map(p => `<button data-p="${'qrbn'[5 - p]}" aria-label="${NAMES[p]}">${pieceHtml(p | black)}</button>`).join('');
+  box.hidden = false;
+  btns.onclick = e => { const b = e.target.closest('button'); if (!b) return; box.hidden = true; playUci(C.sqName(f) + C.sqName(t) + b.dataset.p); };
+  box.onclick = e => { if (e.target === box) { box.hidden = true; sel = -1; renderBoard(); } };
+  btns.querySelector('button').focus();
+}
+function startDragGhost(q, x, y) {
+  const g = document.createElement('div');
+  const size = boardEl.getBoundingClientRect().width / 8;
+  g.className = 'drag ' + (q & 8 ? 'k' : 'w'); g.style.fontSize = size * .77 + 'px';
+  g.innerHTML = `<i>${FILL[q & 7]}${VS}</i><b>${LINE[q & 7]}${VS}</b>`;
+  document.body.appendChild(g); return g;
+}
+boardEl.addEventListener('pointerdown', e => {
+  if (e.button > 0 || !$('promo').hidden) return;
+  const sq = sqAt(e.clientX, e.clientY); if (sq < 0) return;
+  const b = edit ? edit.b : pos.b, q = b[sq];
+  if (!edit) {
+    if (over) return;
+    if (sel >= 0 && sel !== sq && tryMove(sel, sq)) return;
+    if (!q || (q >> 3) !== pos.side) { sel = -1; renderBoard(); return; }
+    sel = sq; renderBoard();
+  }
+  drag = { from: sq, q, x: e.clientX, y: e.clientY, moved: false, g: null, id: e.pointerId };
+  boardEl.setPointerCapture(e.pointerId);
+});
+boardEl.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id || !drag.q) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) {
+    drag.moved = true; drag.g = startDragGhost(drag.q); renderBoard();
+  }
+  if (drag.g) { drag.g.style.left = e.clientX + 'px'; drag.g.style.top = e.clientY + 'px'; }
+});
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null;
+  if (d.g) d.g.remove();
+  const to = cancel ? d.from : sqAt(e.clientX, e.clientY);
+  if (edit) {
+    if (d.moved) { edit.b[d.from] = 0; if (to >= 0) edit.b[to] = d.q; }
+    else if (to === d.from) {
+      const t = edit.tool;
+      edit.b[to] = t === 0 || edit.b[to] === t ? 0 : t;
+    }
+    $('edErr').textContent = ''; renderBoard(); return;
+  }
+  if (d.moved && to >= 0 && to !== d.from && tryMove(d.from, to)) return;
+  renderBoard();
+}
+boardEl.addEventListener('pointerup', e => endDrag(e, false));
+boardEl.addEventListener('pointercancel', e => endDrag(e, true));
+boardEl.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Editor ---------- */
+const PAL = [6, 5, 4, 3, 2, 1, 0, 14, 13, 12, 11, 10, 9, -1];
+$('pal').innerHTML = PAL.map(p => p < 0 ? '<span></span>' : p === 0
+  ? '<button data-p="0" aria-label="Radierer"><span class="er">Radierer</span></button>'
+  : `<button data-p="${p}" aria-label="${(p & 8 ? 'Schwarzer ' : 'Weißer ') + NAMES[p & 7]}">${pieceHtml(p)}</button>`).join('');
+function renderEdit() {
+  for (const b of $('pal').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.p === edit.tool);
+  for (const b of $('segSide').children) b.setAttribute('aria-pressed', +b.dataset.v === edit.side);
+  for (const c of document.querySelectorAll('[data-c]')) c.checked = !!(edit.castle & +c.dataset.c);
+}
+function openEdit() {
+  stopAll(); clearTimeout(botTimer); showTab('board');
+  edit = { b: Int8Array.from(pos.b), side: pos.side, castle: pos.castle, tool: 1 };
+  $('anaView').hidden = true; $('editView').hidden = false; $('edErr').textContent = '';
+  renderEdit(); renderBoard(); setBar({ cp: 0 });
+}
+function closeEdit(apply) {
+  if (apply) {
+    const t = new Pos(); t.b.set(edit.b); t.side = edit.side; t.castle = edit.castle; t.ep = -1; t.half = 0; t.full = 1;
+    let p; try { p = new Pos(t.fen()); } catch (e) { $('edErr').textContent = e.message; return; }
+    const err = p.validate(); if (err) { $('edErr').textContent = err; return; }
+    S.startFen = p.fen(); S.moves = []; S.cur = 0;
+  }
+  edit = null; $('anaView').hidden = false; $('editView').hidden = true;
+  positionChanged();
+}
+$('pal').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { edit.tool = +b.dataset.p; renderEdit(); } });
+$('segSide').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { edit.side = +b.dataset.v; renderEdit(); } });
+for (const c of document.querySelectorAll('[data-c]')) c.addEventListener('change', () => { edit.castle ^= +c.dataset.c; });
+$('edStart').onclick = () => { const p = new Pos(); edit.b = Int8Array.from(p.b); edit.side = 0; edit.castle = 15; renderEdit(); renderBoard(); };
+$('edClear').onclick = () => { edit.b = new Int8Array(128); edit.castle = 0; renderEdit(); renderBoard(); };
+$('edDone').onclick = () => closeEdit(true);
+$('edCancel').onclick = () => closeEdit(false);
+$('editBtn').onclick = openEdit;
+
+/* ---------- Bedienelemente ---------- */
+const go = n => { n = Math.max(0, Math.min(S.moves.length, n)); if (n !== S.cur) { S.cur = n; positionChanged(); } };
+$('navStart').onclick = () => go(0);
+$('navBack').onclick = () => go(S.cur - 1);
+$('navFwd').onclick = () => go(S.cur + 1);
+$('navEnd').onclick = () => go(S.moves.length);
+$('moves').addEventListener('click', e => { const b = e.target.closest('.mv[data-i]'); if (b) go(+b.dataset.i); });
+$('playBest').onclick = () => { if (ana && ana.lines[0]) playUci(ana.lines[0].pv[0]); };
+$('lines').addEventListener('click', e => { const b = e.target.closest('.ln'); if (b && ana) playUci(ana.lines[+b.dataset.i].pv[0]); });
+$('lines').addEventListener('pointerover', e => { const b = e.target.closest('.ln'); const i = b ? +b.dataset.i : -1; if (i !== hover) { hover = i; renderArrows(); } });
+$('lines').addEventListener('pointerleave', () => { hover = -1; renderArrows(); });
+$('flipBtn').onclick = () => { S.flip = !S.flip; save(); renderBoard(); if (ana) setBar(whiteScore(ana.lines[0], pos.side)); else setBar({ cp: 0 }); };
+$('newBtn').onclick = () => { S.startFen = C.START; S.moves = []; S.cur = 0; positionChanged(); };
+function seg(id, fn) { $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { fn(b.dataset.v); save(); renderSettings(); } }); }
+seg('segBot', v => { S.bot = v; positionChanged(); });
+seg('segTime', v => { S.time = +v; analyze(); renderAna(); });
+seg('segMpv', v => { S.mpv = +v; ana = null; renderAna(); analyze(); });
+seg('segEng', v => { S.engine = v; ana = null; renderAna(); analyze(); renderAna(); });
+$('arrowChk').onchange = e => { S.arrows = e.target.checked; save(); renderArrows(); };
+$('fenLoad').onclick = () => {
+  const v = $('fen').value.trim(); let p;
+  try { p = new Pos(v); } catch (e) { $('fenErr').textContent = e.message; return; }
+  const err = p.validate(); if (err) { $('fenErr').textContent = err; return; }
+  $('fenErr').textContent = ''; S.startFen = p.fen(); S.moves = []; S.cur = 0; positionChanged();
+};
+$('fen').addEventListener('keydown', e => { if (e.key === 'Enter') $('fenLoad').click(); });
+$('fenCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('fen').value); $('fenErr').textContent = 'FEN kopiert.'; }
+  catch (e) { $('fen').select(); $('fenErr').textContent = 'Markiert – mit Strg+C bzw. ⌘+C kopieren.'; }
+};
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea,select') || edit) return;
+  if (e.key === 'Escape' && !$('promo').hidden) { $('promo').hidden = true; sel = -1; renderBoard(); return; }
+  const k = { ArrowLeft: () => go(S.cur - 1), ArrowRight: () => go(S.cur + 1), Home: () => go(0), End: () => go(S.moves.length) }[e.key];
+  if (k) { e.preventDefault(); k(); }
+});
+
+/* ---------- Live-Verfolgung: erkennt Züge am echten Brett über Bildvergleich ---------- */
+const Live = { on: false, timer: 0, idx: null, key: '', prev: null, ref: null, moving: false, stable: 0, fromTracker: false, cv: document.createElement('canvas'), spoken: '', miss: 0 };
+const CELLS = 6, SUB = 3;
+function liveStat(t, busy) {
+  const e = $('liveStat'); e.textContent = '';
+  if (busy) { const s = document.createElement('span'); s.className = 'pulse'; e.appendChild(s); }
+  e.appendChild(document.createTextNode(t));
+}
+function buildIdx(W, H) {
+  const map = homo(Cam.corners.map(([x, y]) => [x * W, y * H]));
+  /* Figuren ragen von der Kamera weg ins Nachbarfeld: nur den kameranahen Teil jedes Feldes auswerten */
+  const ey = [map(.5, 0)[1], map(.5, 1)[1], map(0, .5)[1], map(1, .5)[1]], near = ey.indexOf(Math.max(...ey));
+  let u0 = .12, u1 = .88, v0 = .12, v1 = .88;
+  if (near === 0) { v0 = .08; v1 = .6; } else if (near === 1) { v0 = .4; v1 = .92; } else if (near === 2) { u0 = .08; u1 = .6; } else { u0 = .4; u1 = .92; }
+  const idx = new Int32Array(64 * CELLS * CELLS * SUB * SUB); let k = 0;
+  for (let q = 0; q < 64; q++) {
+    const f = q & 7, r = q >> 3;
+    for (let cy = 0; cy < CELLS; cy++) for (let cx = 0; cx < CELLS; cx++) for (let sy = 0; sy < SUB; sy++) for (let sx = 0; sx < SUB; sx++) {
+      const u = (f + u0 + (u1 - u0) * (cx + (sx + .5) / SUB) / CELLS) / 8, v = (r + v0 + (v1 - v0) * (cy + (sy + .5) / SUB) / CELLS) / 8;
+      const p = map(u, v), xi = Math.max(0, Math.min(W - 1, Math.round(p[0]))), yi = Math.max(0, Math.min(H - 1, Math.round(p[1])));
+      idx[k++] = (yi * W + xi) * 4;
+    }
+  }
+  return idx;
+}
+function features(src, sw, sh) {
+  const W = Math.min(640, sw), H = Math.round(sh * W / sw), cv = Live.cv;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(src, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data, key = W + 'x' + H + ':' + Cam.corners.join();
+  if (key !== Live.key) { Live.idx = buildIdx(W, H); Live.key = key; Live.prev = null; Live.ref = null; }
+  const idx = Live.idx, n = 64 * CELLS * CELLS, ss = SUB * SUB, out = new Float32Array(n * 3); let k = 0;
+  for (let c = 0; c < n; c++) {
+    let r = 0, g = 0, b = 0;
+    for (let s = 0; s < ss; s++) { const o = idx[k++]; r += d[o]; g += d[o + 1]; b += d[o + 2]; }
+    out[c * 3] = r / ss; out[c * 3 + 1] = g / ss; out[c * 3 + 2] = b / ss;
+  }
+  return out;
+}
+function sqDiff(a, b) {
+  const per = CELLS * CELLS * 3, res = new Float32Array(64);
+  for (let q = 0; q < 64; q++) { let s = 0; const o = q * per; for (let i = 0; i < per; i++) s += Math.abs(a[o + i] - b[o + i]); res[q] = s / per; }
+  return res;
+}
+const to64 = s => (s >> 4) * 8 + (s & 7);
+function touched(m) {
+  const f = C.mFrom(m), t = C.mTo(m), fl = C.mFlag(m), S = [to64(f), to64(t)];
+  if (fl & C.F_CASTLE) S.push(to64(t > f ? f + 3 : f - 4), to64(t > f ? f + 1 : f - 1));
+  if (fl & C.F_EP) S.push(to64(pos.side ? t + 16 : t - 16));
+  return S;
+}
+function readyText() { return over ? 'Die Partie ist beendet.' : 'Warte auf den Zug von ' + (pos.side ? 'Schwarz' : 'Weiß') + ' …'; }
+function settle(f) {
+  const d = sqDiff(f, Live.ref), base = Array.from(d).sort((a, b) => a - b)[32];
+  const c = Array.from(d, x => Math.max(0, x - base)), T = 14, TL = 6, ch = [];
+  for (let i = 0; i < 64; i++) if (c[i] > T) ch.push(i);
+  if (!ch.length) { Live.ref = f; liveStat(readyText()); return; }
+  if (over) { liveStat('Die Partie ist beendet.'); return; }
+  let best = 0, bs = -1e9, sec = -1e9;
+  for (const m of legal) {
+    if (C.mPromo(m) && C.mPromo(m) !== 5) continue;
+    const S = touched(m); if (S.some(s => c[s] < TL)) continue;
+    let mt = 0; for (const s of S) mt += Math.min(c[s], 60);
+    let pen = 0; for (const s of ch) if (!S.includes(s)) pen += c[s];
+    const sc = 2 * mt / S.length - .7 * pen;
+    if (sc > bs) { sec = bs; bs = sc; best = m; } else if (sc > sec) sec = sc;
+  }
+  if (best && bs > T && bs - sec > 5) {
+    const san = pos.san(best);
+    Live.fromTracker = true; playUci(pos.uci(best)); Live.fromTracker = false;
+    Live.ref = f; Live.miss = 0;
+    liveStat('Erkannt: ' + san + '. ' + readyText());
+  } else {
+    Live.miss++;
+    liveStat(Live.miss > 1 ? 'Kein eindeutiger Zug erkannt. Stimmt die Stellung im Tab „Brett“? Sonst „Stellung erkennen (KI)“ oder „Brett neu übernehmen“.' : 'Veränderung gesehen, aber kein eindeutiger Zug – zieh fertig oder rück die Figur mittig ins Feld.');
+  }
+  window.__lastDiff = { c, ch, bs, sec };
+}
+function tick() {
+  if (!Live.on || !Cam.live || !Cam.w || edit || Cam.dragI >= 0) return;
+  const v = $('vid'); if (!v.videoWidth || v.readyState < 2) return;
+  const f = features(v, v.videoWidth, v.videoHeight);
+  if (Live.prev) {
+    const dm = sqDiff(f, Live.prev); let mx = 0; for (const x of dm) if (x > mx) mx = x;
+    if (mx > 9) { if (!Live.moving) liveStat('Bewegung am Brett … warte, bis die Hand weg ist.', true); Live.moving = true; Live.stable = 0; }
+    else Live.stable++;
+  }
+  Live.prev = f;
+  if (!Live.ref) { if (Live.stable >= 3) { Live.ref = f; Live.moving = false; liveStat('Brett übernommen. ' + readyText()); } return; }
+  if (Live.moving && Live.stable >= 4) { Live.moving = false; settle(f); }
+}
+function setTracking(on) {
+  Live.on = on; Live.ref = null; Live.prev = null; Live.stable = 0; Live.moving = false; Live.miss = 0;
+  clearInterval(Live.timer); if (on) Live.timer = setInterval(tick, 200);
+  liveStat(on ? 'Brett wird übernommen – bitte kurz nichts bewegen …' : 'Verfolgung pausiert.', on);
+  renderCamCtl();
+}
+function speak(t) {
+  try { if (!window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+}
+const tipFor = side => S.tips === 'all' || (S.tips === 'w') === (side === 0);
+
+/* ---------- Kamera ---------- */
+const Cam = { w: 0, h: 0, live: false, stream: null, side: 0, busy: false, sample: undefined, src: document.createElement('canvas'), corners: null, dragI: -1 };
+try { const c = JSON.parse(localStorage.getItem(KEY + '-cam') || 'null'); if (Array.isArray(c) && c.length === 4 && c.every(p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && n >= 0 && n <= 1))) Cam.corners = c; } catch (e) {}
+const CLBL = ['a1', 'h1', 'h8', 'a8'];
+function saveCorners() { try { localStorage.setItem(KEY + '-cam', JSON.stringify(Cam.corners)); } catch (e) {} }
+function defaultCorners() {
+  const s = .7 * Math.min(Cam.w, Cam.h), cx = Cam.w / 2, cy = Cam.h / 2;
+  return [[cx - s / 2, cy + s / 2], [cx + s / 2, cy + s / 2], [cx + s / 2, cy - s / 2], [cx - s / 2, cy - s / 2]].map(([x, y]) => [x / Cam.w, y / Cam.h]);
+}
+/* Projektive Abbildung: Einheitsquadrat (u = Linie a→h, v = Reihe 1→8) auf die vier Bildecken */
+function homo(P) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = P;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  const den = dx1 * dy2 - dx2 * dy1;
+  if ((dx3 || dy3) && Math.abs(den) > 1e-12) { g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den; }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3, f = y0;
+  return (u, v) => { const z = g * u + h * v + 1; return [(a * u + b * v + c) / z, (d * u + e * v + f) / z]; };
+}
+function camMsg(t) { $('camMsg').textContent = t; }
+function showTab(t) {
+  $('tabBoard').setAttribute('aria-selected', t === 'board'); $('tabCam').setAttribute('aria-selected', t === 'cam');
+  $('boardStage').hidden = t !== 'board'; $('camStage').hidden = t !== 'cam';
+  if (t === 'cam') renderCam();
+}
+function setMedia(w, h) {
+  Cam.w = w; Cam.h = h;
+  if (!Cam.corners) Cam.corners = defaultCorners();
+  $('camStart').hidden = true; $('dlBox').hidden = true; $('camWrap').hidden = false;
+  renderCam(); renderCamCtl();
+}
+let wake = null;
+async function keepAwake(on) {
+  try {
+    if (on) { if (!wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } }
+    else if (wake) { await wake.release(); wake = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Cam.live) keepAwake(true); });
+function stopLive() { keepAwake(false); if (Live.on) setTracking(false); if (Cam.stream) { for (const t of Cam.stream.getTracks()) t.stop(); } Cam.stream = null; Cam.live = false; $('vid').hidden = true; }
+function loadPhoto(file) {
+  if (!file) return;
+  stopLive();
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = $('camcv'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(url); cv.hidden = false;
+    setMedia(cv.width, cv.height);
+    camMsg(ana && !over ? 'Foto geladen. Tippe „Stellung erkennen“, sobald die Ecken passen.' : 'Foto geladen. Ziehe die vier Ecken auf die Ecken der Spielfläche und tippe „Stellung erkennen“.');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); camMsg('Dieses Bild konnte nicht geöffnet werden.'); };
+  img.src = url;
+}
+async function startLive() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nicht unterstützt');
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    stopLive(); Cam.stream = st; Cam.live = true; keepAwake(true);
+    const v = $('vid'); v.srcObject = st; v.hidden = false; $('camcv').hidden = true;
+    await v.play();
+    const ready = () => { if (v.videoWidth) { setMedia(v.videoWidth, v.videoHeight); setTracking(true); } else setTimeout(ready, 100); };
+    ready();
+    camMsg('Live-Kamera läuft. Richte die vier Eckpunkte auf die Ecken der Spielfläche aus. Danach einfach spielen – nach jedem Zug die Hand kurz vom Brett nehmen.');
+  } catch (e) {
+    if (window.claude) { showDl(); return; }
+    camMsg('Kein Kamerazugriff (' + ((e && e.name) || 'Fehler') + '). Erlaube die Kamera in den Browser-Einstellungen für diese Seite und versuche es erneut.');
+  }
+}
+function grabFrame() {
+  const s = Cam.src;
+  if (Cam.live) { const v = $('vid'); s.width = v.videoWidth; s.height = v.videoHeight; s.getContext('2d').drawImage(v, 0, 0); }
+  else { const cv = $('camcv'); s.width = cv.width; s.height = cv.height; s.getContext('2d').drawImage(cv, 0, 0); }
+  return s;
+}
+/* Entzerrt die Spielfläche zu einer Draufsicht mit Gitter und Koordinaten */
+function rectify() {
+  const s = grabFrame(), W = s.width, H = s.height, src = s.getContext('2d').getImageData(0, 0, W, H).data;
+  const N = 512, M = 32, T = N + 2 * M, out = document.createElement('canvas'); out.width = out.height = T;
+  const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, T, T);
+  const im = o.getImageData(0, 0, T, T), d = im.data, map = homo(Cam.corners.map(([x, y]) => [x * W, y * H]));
+  for (let py = 0; py < N; py++) {
+    const v = 1 - (py + .5) / N;
+    for (let px = 0; px < N; px++) {
+      const p = map((px + .5) / N, v), xi = Math.max(0, Math.min(W - 1, p[0] | 0)), yi = Math.max(0, Math.min(H - 1, p[1] | 0));
+      const si = (yi * W + xi) * 4, di = ((py + M) * T + px + M) * 4;
+      d[di] = src[si]; d[di + 1] = src[si + 1]; d[di + 2] = src[si + 2];
+    }
+  }
+  o.putImageData(im, 0, 0);
+  o.strokeStyle = 'rgba(255,0,90,.7)'; o.lineWidth = 1.5;
+  for (let i = 0; i <= 8; i++) { const q = M + i * N / 8; o.beginPath(); o.moveTo(q, M); o.lineTo(q, M + N); o.moveTo(M, q); o.lineTo(M + N, q); o.stroke(); }
+  o.fillStyle = '#000'; o.font = 'bold 18px sans-serif'; o.textAlign = 'center'; o.textBaseline = 'middle';
+  for (let i = 0; i < 8; i++) { o.fillText('abcdefgh'[i], M + (i + .5) * N / 8, T - M / 2); o.fillText(String(8 - i), M / 2, M + (i + .5) * N / 8); }
+  const pv = $('rectPrev'); pv.getContext('2d').drawImage(out, 0, 0, pv.width, pv.height); $('rectBox').hidden = false;
+  return out;
+}
+const toBlob = (cv, q) => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Bild konnte nicht erzeugt werden')), 'image/jpeg', q));
+async function askClaude(prompt, blob) {
+  const sm = Cam.sample;
+  if (typeof sm.json === 'function') return sm.json(prompt, { images: [blob], modelTier: 'complex' });
+  const r = await sm(prompt, { images: [blob], modelTier: 'complex' });
+  const m = /\{[\s\S]*\}/.exec(r.text || ''); if (!m) throw new Error('Keine verwertbare Antwort'); return JSON.parse(m[0]);
+}
+function camError(e) {
+  const c = e && e.code;
+  camMsg(c === 'rate_limited' ? 'Gerade zu viele Anfragen – bitte einen Moment warten und erneut versuchen.'
+    : c === 'not_granted' ? 'Die Bilderkennung wurde nicht erlaubt. Du kannst die Stellung über „Stellung aufbauen“ eingeben; die Markierung auf dem Bild funktioniert trotzdem.'
+    : 'Die Erkennung hat nicht geklappt (' + ((e && e.message) || 'unbekannter Fehler') + '). Versuche es mit einem schärferen Bild erneut.');
+  if (c === 'not_granted') { Cam.sample = null; }
+}
+const SCAN_PROMPT = 'The image shows a real chessboard that was perspective-corrected to a top-down view. Magenta grid lines mark the 64 squares. ' +
+  'Files a to h are labelled left to right below the board, ranks 1 to 8 bottom to top on the left (rank 8 is the top row). ' +
+  'Pieces are tall, so their upper parts may reach into the square above them: a piece belongs to the square its base stands on. ' +
+  'Identify every piece carefully, distinguishing white (light) and black (dark) pieces, and king from queen, bishop from pawn. ' +
+  'Reply with JSON only, no prose: {"rows":["<rank 8>","<rank 7>","<rank 6>","<rank 5>","<rank 4>","<rank 3>","<rank 2>","<rank 1>"],"unsure":"<short note or empty>"} ' +
+  'Each row string has exactly 8 characters from the a-file to the h-file: K Q R B N P for white pieces, k q r b n p for black pieces, and . for an empty square. ' +
+  'If the image is not a chessboard, reply {"error":"no board"}.';
+const CORNER_PROMPT = 'Find the chessboard in this photo. Give the four outer corners of the 8x8 playing area (the corners of the 64 squares, not of any frame or border). ' +
+  'Coordinates are in thousandths of the image width (x, from the left) and height (y, from the top). ' +
+  'Reply with JSON only: {"corners":[[x,y],[x,y],[x,y],[x,y]]} in this order: bottom-left, bottom-right, top-right, top-left as seen in the image. If there is no chessboard, reply {"error":"no board"}.';
+function boardPart(p) { return p.fen().split(' ')[0]; }
+function matchMoves(place) {
+  const p = posAt(S.cur);
+  if (boardPart(p) === place) return [];
+  for (const a of p.legal()) {
+    p.make(a);
+    if (boardPart(p) === place) { p.unmake(); return [p.uci(a)]; }
+    for (const b of p.legal()) {
+      p.make(b);
+      if (boardPart(p) === place) { const r = [p.uci(b)]; p.unmake(); p.unmake(); return [p.uci(a)].concat(r); }
+      p.unmake();
+    }
+    p.unmake();
+  }
+  return null;
+}
+function applyScan(res) {
+  if (!res || res.error || !Array.isArray(res.rows) || res.rows.length !== 8) throw new Error(res && res.error ? 'kein Schachbrett erkannt' : 'unerwartete Antwort');
+  const rows = res.rows.map(r => String(r).replace(/\s/g, '').replace(/[-_0]/g, '.'));
+  if (!rows.every(r => /^[KQRBNPkqrbnp.]{8}$/.test(r))) throw new Error('unvollständige Felder in der Antwort');
+  const place = rows.map(r => r.replace(/\.+/g, m => String(m.length))).join('/');
+  const unsure = typeof res.unsure === 'string' && res.unsure.trim() ? ' Hinweis der Erkennung: ' + res.unsure.trim().slice(0, 160) : '';
+  const mm = matchMoves(place);
+  if (mm && !mm.length) { camMsg('Keine Veränderung zur aktuellen Stellung erkannt.' + unsure); return; }
+  if (mm) {
+    const names = [];
+    for (const u of mm) { const m = pos.parseUci(u); names.push(pos.san(m)); playUci(u); }
+    camMsg('Erkannt: ' + names.join(', ') + ' gespielt. Der nächste beste Zug ist jetzt auf dem Bild markiert.' + unsure);
+    return;
+  }
+  const b = (sq) => { const r = 7 - (sq >> 4); return rows[r][sq & 7]; };
+  let cs = '';
+  if (b(4) === 'K' && b(7) === 'R') cs += 'K'; if (b(4) === 'K' && b(0) === 'R') cs += 'Q';
+  if (b(116) === 'k' && b(119) === 'r') cs += 'k'; if (b(116) === 'k' && b(112) === 'r') cs += 'q';
+  let side = Cam.side, p = new Pos(place + ' ' + (side ? 'b' : 'w') + ' ' + (cs || '-') + ' - 0 1'), err = p.validate();
+  if (err && /Schach/.test(err)) { const q = new Pos(place + ' ' + (side ? 'w' : 'b') + ' ' + (cs || '-') + ' - 0 1'); if (!q.validate()) { p = q; err = ''; side ^= 1; } }
+  if (err) {
+    showTab('board'); openEdit();
+    edit.b = Int8Array.from(p.b); edit.side = p.side; edit.castle = p.castle; renderEdit(); renderBoard();
+    $('edErr').textContent = 'Erkannt, aber ungültig: ' + err + ' Bitte korrigieren und „Fertig“ tippen.';
+    camMsg('Die erkannte Stellung ist ungültig – sie ist zum Korrigieren im Tab „Brett“ geöffnet.');
+    return;
+  }
+  S.startFen = p.fen(); S.moves = []; S.cur = 0; positionChanged();
+  camMsg('Neue Stellung erkannt (' + (side ? 'Schwarz' : 'Weiß') + ' am Zug). Prüfe sie im Tab „Brett“; Fehler korrigierst du mit „Stellung aufbauen“.' + unsure);
+}
+async function scan() {
+  if (!Cam.w || Cam.busy || !Cam.sample) return;
+  Cam.busy = true; renderCamCtl(); camMsg('Claude erkennt die Stellung … das dauert einige Sekunden.');
+  try { const blob = await toBlob(rectify(), .9); applyScan(await askClaude(SCAN_PROMPT, blob)); }
+  catch (e) { camError(e); }
+  finally { Cam.busy = false; renderCamCtl(); }
+}
+async function findCorners() {
+  if (!Cam.w || Cam.busy || !Cam.sample) return;
+  Cam.busy = true; renderCamCtl(); camMsg('Claude sucht die Ecken des Bretts …');
+  try {
+    const s = grabFrame(), k = Math.min(1, 1024 / Math.max(s.width, s.height)), c = document.createElement('canvas');
+    c.width = Math.round(s.width * k); c.height = Math.round(s.height * k); c.getContext('2d').drawImage(s, 0, 0, c.width, c.height);
+    const res = await askClaude(CORNER_PROMPT, await toBlob(c, .85));
+    const k4 = res && res.corners;
+    if (!Array.isArray(k4) || k4.length !== 4 || !k4.every(p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && isFinite(n)))) throw new Error(res && res.error ? 'kein Schachbrett gefunden' : 'unerwartete Antwort');
+    Cam.corners = k4.map(([x, y]) => [Math.max(0, Math.min(1, x / 1000)), Math.max(0, Math.min(1, y / 1000))]);
+    saveCorners(); renderCam();
+    camMsg('Ecken gesetzt. Prüfe, ob das Gitter auf den Feldern liegt, korrigiere sonst die Punkte – und tippe dann „Stellung erkennen“.');
+  } catch (e) { camError(e); }
+  finally { Cam.busy = false; renderCamCtl(); }
+}
+function renderCamCtl() {
+  const has = !!Cam.w, ok = !!Cam.sample;
+  $('scanBtn').disabled = !has || !ok || Cam.busy;
+  $('cornBtn').disabled = !has || !ok || Cam.busy;
+  $('rotBtn').disabled = !has;
+  $('scanBtn').innerHTML = Cam.busy ? '<span class="pulse"></span>Erkenne …' : 'Stellung erkennen (KI)';
+  for (const b of $('segCamSide').children) b.setAttribute('aria-pressed', +b.dataset.v === Cam.side);
+  for (const b of $('segTips').children) b.setAttribute('aria-pressed', b.dataset.v === S.tips);
+  $('speakChk').checked = !!S.speak;
+  $('liveBar').hidden = !Cam.live; $('liveBtn2').hidden = Cam.live;
+  $('trackBtn').textContent = Live.on ? 'Verfolgung pausieren' : 'Verfolgung starten';
+  const n = $('camAvail');
+  n.hidden = Cam.sample !== null;
+  n.textContent = 'Die automatische Bilderkennung ist in dieser Ansicht nicht verfügbar. Gib die Stellung mit „Stellung aufbauen“ ein – die Felder werden trotzdem auf deinem Bild markiert.';
+}
+function renderCam() {
+  const st = $('camStep');
+  const tip = !over && !edit && tipFor(pos.side);
+  if (!over && !edit && !tip) st.textContent = 'Der Gegner ist am Zug – ich warte auf seinen Zug.';
+  else if (ana && ana.lines.length && tip) {
+    const i = describe(ana.lines[0].pv[0]);
+    st.textContent = (botToMove() ? 'Der Bot zieht: ' : 'Ziehe jetzt: ') + (i.san || '') + (i.d ? ' – ' + i.d : '');
+  } else st.textContent = over ? 'Die Partie ist beendet.' : edit ? 'Stellung wird bearbeitet.' : Cam.w ? 'Bot rechnet …' : 'Kamera starten';
+  const ban = $('camBan'); ban.hidden = !Cam.w; ban.textContent = st.textContent;
+  if (!Cam.w || $('camStage').hidden) return;
+  const svg = $('camsvg'), W = Cam.w, H = Cam.h, P = Cam.corners.map(([x, y]) => [x * W, y * H]), map = homo(P);
+  const px = W / Math.max(1, svg.clientWidth || W), pt = p => p[0].toFixed(1) + ',' + p[1].toFixed(1);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
+  let h = `<polygon points="${P.map(pt).join(' ')}" fill="none" stroke="#f2c14e" stroke-width="${2.5 * px}"/>`;
+  let g = '';
+  for (let i = 1; i < 8; i++) g += `M${pt(map(i / 8, 0))}L${pt(map(i / 8, 1))}M${pt(map(0, i / 8))}L${pt(map(1, i / 8))}`;
+  h += `<path d="${g}" stroke="rgba(255,255,255,.75)" stroke-width="${1.2 * px}" fill="none"/>`;
+  if (ana && ana.lines.length && tip) {
+    const u = ana.lines[0].pv[0], f = C.sqParse(u.slice(0, 2)), t = C.sqParse(u.slice(2, 4));
+    const quad = sq => { const a = (sq & 7) / 8, b = (sq >> 4) / 8; return [[a, b], [a + .125, b], [a + .125, b + .125], [a, b + .125]].map(([x, y]) => map(x, y)); };
+    const ctr = sq => map((sq & 7) / 8 + .0625, (sq >> 4) / 8 + .0625);
+    h += `<polygon points="${quad(f).map(pt).join(' ')}" fill="rgba(242,193,78,.28)" stroke="#f2c14e" stroke-width="${4 * px}"/>`;
+    h += `<polygon points="${quad(t).map(pt).join(' ')}" fill="rgba(242,193,78,.7)" stroke="#fff3c4" stroke-width="${4 * px}"/>`;
+    const a = ctr(f), b = ctr(t), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const hl = Math.min(L * .4, 26 * px), hw = 11 * px, bx = b[0] - ux * hl, by = b[1] - uy * hl;
+    h += `<path d="M${pt(a)}L${bx.toFixed(1)},${by.toFixed(1)}" stroke="#2a1d05" stroke-width="${9 * px}" stroke-linecap="round" opacity=".55"/>`;
+    h += `<path d="M${pt(a)}L${bx.toFixed(1)},${by.toFixed(1)}" stroke="#f2c14e" stroke-width="${6 * px}" stroke-linecap="round"/>`;
+    h += `<polygon points="${pt(b)} ${(bx - uy * hw).toFixed(1)},${(by + ux * hw).toFixed(1)} ${(bx + uy * hw).toFixed(1)},${(by - ux * hw).toFixed(1)}" fill="#f2c14e" stroke="#2a1d05" stroke-width="${1.5 * px}"/>`;
+    const lab = (p, txt) => `<text x="${p[0].toFixed(1)}" y="${(p[1] - 22 * px).toFixed(1)}" font-size="${15 * px}" text-anchor="middle" font-family="Barlow Semi Condensed,sans-serif" font-weight="700" fill="#2a1d05" stroke="#f2c14e" stroke-width="${5 * px}" paint-order="stroke">${txt}</text>`;
+    h += lab(a, 'von ' + C.sqName(f)) + lab(b, 'nach ' + C.sqName(t));
+  }
+  P.forEach((p, i) => {
+    h += `<g class="hd" data-i="${i}"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${24 * px}" fill="transparent"/><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${13 * px}" fill="rgba(42,29,5,.75)" stroke="#f2c14e" stroke-width="${2.5 * px}"/>` +
+      `<text x="${p[0].toFixed(1)}" y="${(p[1] + 4.5 * px).toFixed(1)}" font-size="${12 * px}" text-anchor="middle" font-family="Barlow Semi Condensed,sans-serif" font-weight="700" fill="#f2c14e">${CLBL[i]}</text></g>`;
+  });
+  svg.innerHTML = h;
+}
+const camSvg = $('camsvg');
+camSvg.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.hd'); if (!g) return;
+  Cam.dragI = +g.dataset.i; camSvg.setPointerCapture(e.pointerId); e.preventDefault();
+});
+camSvg.addEventListener('pointermove', e => {
+  if (Cam.dragI < 0) return;
+  const r = camSvg.getBoundingClientRect();
+  Cam.corners[Cam.dragI] = [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
+  renderCam();
+});
+const endCorner = () => { if (Cam.dragI >= 0) { Cam.dragI = -1; saveCorners(); } };
+camSvg.addEventListener('pointerup', endCorner); camSvg.addEventListener('pointercancel', endCorner);
+new ResizeObserver(() => renderCam()).observe($('camWrap'));
+for (const id of ['camFile', 'camFile2', 'camFile3']) $(id).addEventListener('change', e => { loadPhoto(e.target.files[0]); e.target.value = ''; });
+$('liveBtn').onclick = $('liveBtn2').onclick = startLive;
+$('trackBtn').onclick = () => setTracking(!Live.on);
+$('refBtn').onclick = () => { if (!Live.on) setTracking(true); else { Live.ref = null; Live.stable = 0; liveStat('Brett wird neu übernommen – bitte kurz nichts bewegen …', true); } };
+$('segTips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.tips = b.dataset.v; save(); renderCamCtl(); renderCam(); } });
+$('speakChk').onchange = e => { S.speak = e.target.checked; save(); if (S.speak) { Live.spoken = ''; speak('Ansage ist an.'); } };
+$('scanBtn').onclick = scan;
+$('cornBtn').onclick = findCorners;
+$('rotBtn').onclick = () => { const c = Cam.corners; Cam.corners = [c[1], c[2], c[3], c[0]]; saveCorners(); renderCam(); };
+$('segCamSide').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { Cam.side = +b.dataset.v; renderCamCtl(); } });
+let DL = null;
+function showDl() {
+  $('camStart').hidden = true; $('camWrap').hidden = !Cam.w; $('dlBox').hidden = false;
+  $('dlBtn').hidden = !DL;
+  camMsg(DL ? 'Die Live-Kamera läuft nur außerhalb von Claude: „Live-Version herunterladen“ tippen und die Datei im Browser öffnen. Hier gehen weiterhin Fotos.' : 'Die Live-Kamera läuft nur außerhalb von Claude. Lade die Datei „schach-analyse.html“ aus dem Chat herunter und öffne sie im Browser. Hier gehen weiterhin Fotos.');
+}
+async function pageHtml() {
+  try { const r = await fetch(location.href, { cache: 'force-cache' }); if (r.ok) { const t = await r.text(); if (t.includes('id="eng"') && t.includes('Schach-Analyse')) return t; } } catch (e) {}
+  return PAGE_HTML;
+}
+$('dlBtn').onclick = async () => {
+  if (!DL) return;
+  try {
+    const html = await pageHtml();
+    await DL.save({ filename: 'schach-analyse.html', data: html });
+    camMsg('Gespeichert. Öffne jetzt „schach-analyse.html“ aus deinem Download-Ordner im Browser (nicht in Claude) und tippe dort im Tab „Kamera“ auf „Live-Kamera starten“.');
+  } catch (e) {
+    const c = e && e.code;
+    camMsg(c === 'declined' ? 'Download abgebrochen.' : c === 'host_unavailable' ? 'Diese App kann keine Dateien speichern. Öffne den Link im Browser oder am Computer, um die Datei zu laden.' : c === 'rate_limited' ? 'Bitte kurz warten und erneut versuchen.' : 'Download war hier nicht möglich. Lade die Datei aus dem Chat herunter.');
+  }
+};
+$('dlClose').onclick = () => { $('dlBox').hidden = true; if (Cam.w) $('camWrap').hidden = false; else $('camStart').hidden = false; };
+if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { DL = d || null; if (!$('dlBox').hidden) showDl(); }, () => {});
+$('tabBoard').onclick = () => showTab('board');
+$('tabCam').onclick = () => showTab('cam');
+if (window.claude && typeof window.claude.use === 'function') {
+  window.claude.use('sample').then(async s => {
+    Cam.sample = s || null;
+    if (s && typeof s.limits === 'function') { try { const l = await s.limits(); if (l && l.images === false) Cam.sample = null; } catch (e) {} }
+    renderCamCtl();
+  }, () => { Cam.sample = null; renderCamCtl(); });
+} else Cam.sample = null;
+renderCamCtl();
+
+replay(); renderSettings(); positionChanged();
+}
+</script>
+</body>
+</html>
